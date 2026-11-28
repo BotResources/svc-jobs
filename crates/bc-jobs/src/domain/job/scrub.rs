@@ -6,6 +6,7 @@ use crate::domain::actions::Availability;
 use crate::domain::ids::JobId;
 use crate::domain::job::Job;
 use crate::domain::job::parenting::ParentContext;
+use crate::domain::quota::RefusedPlaces;
 use crate::event::job::JobEvent;
 use crate::event::job_facts::{JobAffordancesChanged, JobContentErased};
 
@@ -27,9 +28,12 @@ pub fn events_of_a_scrub(tree: &[Job], at: DateTime<Utc>) -> Vec<JobEvent> {
     events
 }
 
+/// Judged without quota: a scrub knows no entry of the blocked users bucket.
+/// A Job that quota alone keeps from a retry is told too, which only
+/// re-projects a view that the scrub changes anyway (its reason).
 fn loses_its_manual_retry(job: &Job, tree: &HashMap<JobId, &Job>) -> bool {
     let parent = job.parent_job_id().and_then(|id| tree.get(&id).copied());
-    let before = job.can_manual_retry(ParentContext::of(parent));
+    let before = job.can_manual_retry(ParentContext::of(parent), RefusedPlaces::NONE);
     matches!(before, Ok(Availability::Available))
 }
 

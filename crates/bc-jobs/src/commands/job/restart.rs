@@ -5,6 +5,7 @@ use crate::domain::job::parenting::{ParentContext, guard_admits_work};
 use crate::domain::keys::ProducerKey;
 use crate::domain::ownership::JobOwner;
 use crate::domain::priority::{JobPriority, Priority, PriorityBasis};
+use crate::domain::quota::{RefusedPlaces, TreePlace};
 use crate::error::JobsError;
 use crate::event::job::JobEvent;
 use crate::event::job_facts::JobQueued;
@@ -27,13 +28,17 @@ pub fn refusal_ends_the_wake(refusal: &JobsError) -> bool {
             | JobsError::ParentJobUnknown { .. }
             | JobsError::TreeScrubbed
             | JobsError::RequestDataErased
+            | JobsError::QuotaExhausted { .. }
     )
 }
 
+/// `quota` is where quota refuses a new Job for the user of the Tree, now: a
+/// restart Job stands where its origin stood, with no parent or as a child.
 pub fn restart_job(
     origin: &Job,
     parent: ParentContext<'_>,
     command: RestartJob,
+    quota: RefusedPlaces,
 ) -> Result<JobCommandResult, JobsError> {
     if command.restart_job_id == origin.id() {
         return Err(JobsError::SelfReference {
@@ -51,6 +56,7 @@ pub fn restart_job(
     if let Some(parent) = parent {
         guard_admits_work(parent)?;
     }
+    quota.guard_admits(TreePlace::of(origin.parent_job_id()))?;
     let basis = match parent {
         Some(parent) => PriorityBasis::inherited_from(parent),
         None => PriorityBasis::Capped {

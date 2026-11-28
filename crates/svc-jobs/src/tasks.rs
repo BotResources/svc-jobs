@@ -5,6 +5,7 @@ use br_util_nats_fabric::{Fabric, OutboxRelay};
 use crate::app::Jobs;
 use crate::config::Settings;
 use crate::error::ServiceError;
+use crate::quota::BlockedUsers;
 use crate::runner_transport::RunnerChannels;
 use crate::stream::Hub;
 use crate::supervision::Supervisor;
@@ -29,6 +30,15 @@ pub fn spawn_supervised(
         Arc::clone(jobs),
         hub,
     );
+}
+
+pub fn spawn_quota_watch(supervisor: &Supervisor, blocked: BlockedUsers, jobs: &Arc<Jobs>) {
+    let jobs = Arc::clone(jobs);
+    supervisor.spawn("blocked users watch", move |established| {
+        let blocked = blocked.clone();
+        let jobs = Arc::clone(&jobs);
+        async move { crate::quota::watch::watch(blocked, jobs, established).await }
+    });
 }
 
 fn spawn_durable_fanout(supervisor: &Supervisor, pool: sqlx::PgPool, fabric: Fabric, hub: Hub) {

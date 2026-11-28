@@ -3,6 +3,7 @@ use crate::domain::actions::{Affordance, Availability};
 use crate::domain::job::Job;
 use crate::domain::job::parenting::{ParentContext, guard_admits_work};
 use crate::domain::job::status::JobStatus;
+use crate::domain::quota::{RefusedPlaces, TreePlace};
 use crate::error::JobsError;
 
 pub const CANCEL: &str = "cancel";
@@ -16,11 +17,23 @@ impl Job {
         self.guard_not_terminal()
     }
 
-    pub fn guard_manual_retry(&self, parent: ParentContext<'_>) -> Result<(), JobsError> {
-        self.guard_manual_retry_under(parent.resolve(self.parent_job_id())?)
+    /// The one manual-retry decision, shared by the command and its
+    /// affordance. `quota` is where quota refuses a new Job for the user the
+    /// Job runs for, now; it is weighed last, so every other reason shows
+    /// first.
+    pub fn guard_manual_retry(
+        &self,
+        parent: ParentContext<'_>,
+        quota: RefusedPlaces,
+    ) -> Result<(), JobsError> {
+        self.guard_manual_retry_under(parent.resolve(self.parent_job_id())?, quota)
     }
 
-    fn guard_manual_retry_under(&self, parent: Option<&Job>) -> Result<(), JobsError> {
+    fn guard_manual_retry_under(
+        &self,
+        parent: Option<&Job>,
+        quota: RefusedPlaces,
+    ) -> Result<(), JobsError> {
         self.guard_not_deleted()?;
         if self.status() != JobStatus::Failed {
             return Err(JobsError::JobNotFailed {
@@ -38,7 +51,7 @@ impl Job {
         if let Some(parent) = parent {
             guard_admits_work(parent)?;
         }
-        Ok(())
+        quota.guard_admits(TreePlace::of(self.parent_job_id()))
     }
 
     pub fn guard_delete(&self) -> Result<(), JobsError> {
@@ -73,10 +86,14 @@ impl Job {
         Availability::from_guard(self.guard_cancel_by(principal))
     }
 
-    pub fn can_manual_retry(&self, parent: ParentContext<'_>) -> Result<Availability, JobsError> {
+    pub fn can_manual_retry(
+        &self,
+        parent: ParentContext<'_>,
+        quota: RefusedPlaces,
+    ) -> Result<Availability, JobsError> {
         let parent = parent.resolve(self.parent_job_id())?;
         Ok(Availability::from_guard(
-            self.guard_manual_retry_under(parent),
+            self.guard_manual_retry_under(parent, quota),
         ))
     }
 
@@ -84,16 +101,19 @@ impl Job {
         Availability::from_guard(self.guard_delete())
     }
 
+    /// `quota` is where quota refuses a new Job for the user this Job runs
+    /// for, now; only `manual_retry` reads it.
     pub fn affordances(
         &self,
         parent: ParentContext<'_>,
+        quota: RefusedPlaces,
         principal: &PrincipalFacts,
     ) -> Result<Vec<Affordance>, JobsError> {
         Ok(vec![
             Affordance::new(CANCEL, self.can_cancel(principal)),
             Affordance::new(
                 MANUAL_RETRY,
-                administrators_only(principal, self.can_manual_retry(parent)?),
+                administrators_only(principal, self.can_manual_retry(parent, quota)?),
             ),
             Affordance::new(DELETE, administrators_only(principal, self.can_delete())),
             Affordance::new(FORCE_PRIORITY, self.can_force_priority(principal)),

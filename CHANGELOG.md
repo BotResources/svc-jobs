@@ -7,6 +7,79 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Release headings are plain `## x.y.z` — the release pipeline greps that exact
 form to decide whether a version ships.
 
+## 0.10.0 - 2026-11-28
+
+Registry minor 0.10 of Jobs (patch 0.10.0, `01a22322-e6ec-7dde-865c-f372fc1a6b2d`):
+quota enforcement. Built on contract-jobs 0.9.0 and bc-jobs 0.13.0.
+
+### Added
+
+- `JOBS_QUOTA_ENABLED` (default `false`) and `JOBS_QUOTA_ENFORCEMENT`
+  (`STOP_NEW_TOP_JOBS`, the default, `STOP_NEW_JOBS` or `STOP_AND_CANCEL`).
+  Jobs does not start with another mode, whether quota is on or off, nor with
+  quota on and the `JOBS_QUOTA_BLOCKED` bucket absent.
+- With quota on, Jobs reads the entry of the user a new Job runs for in the
+  blocked users bucket `JOBS_QUOTA_BLOCKED` (key: the user id, value
+  `{"version":1,"blocked_until":"<RFC3339>"}`), which the quota service of the
+  deployment writes. A user is blocked while their entry exists and its
+  `blocked_until` is later than now; an expired entry, and an entry Jobs cannot
+  read (with a warning in the logs), block nobody. A Job that runs for no user
+  is never refused nor cancelled by quota.
+  - `STOP_NEW_TOP_JOBS`: a new Job with no parent for a blocked user is
+    refused; a child Job is accepted; the Jobs that exist go on, their retries
+    included.
+  - `STOP_NEW_JOBS`: a child Job is refused too.
+  - `STOP_AND_CANCEL`: as `STOP_NEW_JOBS`, and each entry that blocks a user,
+    at start or when it is written, cancels every non-terminal Job of that
+    user, as an administrator's cancel does. A Job queued for that user after
+    the cancel listed their Jobs — its creation read the entry a moment before
+    it was written — is cancelled once its creation commits. A quota cancel
+    that reaches a Job that has just ended leaves it, and its agents, as they
+    are.
+- A refused creation is a `creation_rejected` (version 2 payload unchanged)
+  with the reason code `quota_exhausted` and `params.blockedUntil`; a refused
+  runner call also leaves its refusal notice. A restart Job and a manual-retry
+  successor follow the same rule at their place in the Tree: a mail that would
+  wake a refused restart is delivered unread and the reply names the address
+  under `restartRefused` with the reason `quota_exhausted`; a refused manual
+  retry is refused `INVALID_STATE` / `quota_exhausted`.
+- With quota on, every pod watches the bucket, in every mode.
+- The affordances say what quota refuses, from the same decision as the
+  commands: `manual_retry` of a FAILED Job is blocked `quota_exhausted`
+  (`params.blockedUntil`) where the retry would be refused, in the Job views,
+  the lists and their subscriptions; `restartableNow` of a listed agent
+  (`list_agents` and the Tree directory) is `false` where its restart would be
+  refused. When an entry is written or deleted, and when the instant it names
+  passes, the views of the user's retryable FAILED Jobs receive a
+  `JobAffordancesChanged`.
+- The cancel entry of a Run that a quota cancel reaches, the cascade below it
+  included, carries `"cause": "QUOTA_EXHAUSTED"`; every other cancel entry is
+  written as before, with no cause.
+- `jobs.quota_enforcement` in `PUBLISHED_LANGUAGE`:
+  `{"version":1,"enabled":bool,"mode":"…"}`, written at start.
+- Helm chart: `quota.enabled` (default `false`) and `quota.enforcement`
+  (default `STOP_NEW_TOP_JOBS`, the schema admits the three modes only).
+
+### Rollout
+
+- No migration.
+- Quota off (the default), nothing is refused nor cancelled, and the bucket
+  is never bound and need not exist. One thing is new even then: at boot,
+  svc-jobs writes `jobs.quota_enforcement` (`"enabled": false`) to
+  `PUBLISHED_LANGUAGE`, and the boot depends on that write — a pod whose NATS
+  credentials cannot write that key does not start. The credentials that
+  already write `jobs.runner_type.*` and `jobs.dispatch_mode.*` there need the
+  same right on `jobs.quota_enforcement`.
+- A failure while watching the bucket ends the watch: the supervisor starts it
+  again after its backoff (the pod is not ready meanwhile), and its replay
+  runs every sweep again.
+- To turn quota on, declare the KV bucket `JOBS_QUOTA_BLOCKED` before the pods
+  start (a nack `KeyValue` resource like `JOBS_CANCEL`; a history of 1 and a
+  TTL a little over a week as a backstop are enough), let the quota service
+  write it and svc-jobs read and watch it, then set `quota.enabled: true`.
+- Runners that read the cancel entry with contract-jobs 0.8 or earlier keep
+  reading every entry: the `cause` field is ignored.
+
 ## 0.9.0 - 2026-11-17
 
 Registry minor 0.9 of Jobs (patch 0.9.0, `01a1ea72-3bba-78c6-acab-c951e0d53f22`).

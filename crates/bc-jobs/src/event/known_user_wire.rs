@@ -63,7 +63,14 @@ fn queued_for(user: &KnownUser) -> JobEvent {
         call: None,
     };
     let limits = crate::domain::policy::ServiceLimits::default();
-    let outcome = create_job(command, None, None, None, &limits);
+    let outcome = create_job(
+        command,
+        None,
+        None,
+        None,
+        &limits,
+        crate::domain::quota::RefusedPlaces::NONE,
+    );
     match outcome {
         Ok(CreateOutcome::Queued(result)) => result.events.into_iter().next().unwrap(),
         other => panic!("a fresh declaration is queued, got {other:?}"),
@@ -101,6 +108,7 @@ fn the_job_facts_naming_a_user_known_only_by_id_are_read_by_0_9_0() {
         reason_code: ReasonCode::new("job_cancelled").unwrap(),
         requested_by: Some(known.clone()),
         originating_job_id: None,
+        cause: None,
     });
     let deleted = JobEvent::JobDeleted(JobDeleted {
         job_id: job_id(),

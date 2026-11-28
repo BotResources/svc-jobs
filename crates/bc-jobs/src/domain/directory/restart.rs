@@ -34,6 +34,7 @@ mod tests {
     use crate::domain::mail::delivery::{
         AddressStanding, HeldAddress, Recipient, RecipientKind, decide_deliveries,
     };
+    use crate::domain::quota::{RefusedPlaces, TreePlace};
     use crate::fixtures::{job_id, run_id};
     use uuid::Uuid;
 
@@ -53,6 +54,7 @@ mod tests {
         runner_type_retired: false,
         parent_job_terminal: false,
         restart_job_live: false,
+        place: TreePlace::Top,
     };
 
     fn sent_starts_a_restart(entry: &DirectoryEntry, obstacles: RestartObstacles) -> bool {
@@ -66,7 +68,7 @@ mod tests {
                 obstacles,
             }),
         };
-        match decide_deliveries(tree, &[recipient]) {
+        match decide_deliveries(tree, &[recipient], RefusedPlaces::NONE) {
             Ok(plan) => plan.0[0].starts_restart,
             Err(_) => false,
         }
@@ -82,9 +84,11 @@ mod tests {
                         runner_type_retired: bits & 1 != 0,
                         parent_job_terminal: bits & 2 != 0,
                         restart_job_live: bits & 4 != 0,
+                        place: TreePlace::Top,
                     };
                     let entry = entry(state, declares, holds);
-                    let listed = entry.restartable_now(obstacles) == Some(true);
+                    let listed =
+                        entry.restartable_now(obstacles, RefusedPlaces::NONE) == Some(true);
                     let wakes = decide_restart_wake(&entry, obstacles, true).is_due();
                     assert_eq!(listed, wakes, "{state:?} {obstacles:?}");
                     assert_eq!(

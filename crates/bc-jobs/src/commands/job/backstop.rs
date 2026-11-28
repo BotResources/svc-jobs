@@ -107,6 +107,7 @@ impl Job {
                 reason_code: ReasonCode::new(RUN_TIMEOUT)?,
                 requested_by: None,
                 originating_job_id: None,
+                cause: None,
             },
         )];
         let report = RunFailureReport::platform(RunFailureKind::Transient, RUN_TIMEOUT)?;
@@ -148,6 +149,7 @@ impl Job {
                 reason_code: ReasonCode::new(CLAIM_LOST)?,
                 requested_by: None,
                 originating_job_id: None,
+                cause: None,
             },
         )];
         let report = RunFailureReport::platform(RunFailureKind::Transient, CLAIM_LOST)?;
@@ -184,6 +186,7 @@ impl Job {
                 reason_code: reason.clone(),
                 requested_by: None,
                 originating_job_id: None,
+                cause: None,
             }),
             JobEvent::RunCancelled(RunCancelled {
                 job_id: self.id(),

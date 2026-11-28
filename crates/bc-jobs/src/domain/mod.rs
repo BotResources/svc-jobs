@@ -16,6 +16,7 @@ pub mod passport;
 pub mod payload;
 pub mod policy;
 pub mod priority;
+pub mod quota;
 pub mod references;
 pub mod requester;
 pub mod run;

@@ -19,6 +19,7 @@ pub mod logs;
 pub mod own_jobs;
 pub mod presence;
 pub mod priority;
+pub mod quota;
 pub mod reclaim;
 pub mod reconcile;
 pub mod resolve;
@@ -76,6 +77,7 @@ pub struct Jobs {
     pub dispatch_modes: Arc<dyn DispatchModeOfferWriter>,
     pub claims: ClaimSettings,
     pub waiters: Arc<claim_waiters::ClaimWaiters>,
+    pub quota: quota::QuotaGate,
 }
 
 pub fn service_metadata() -> EventMetadata {
@@ -125,10 +127,11 @@ impl Jobs {
         .await?;
         let triggers = auto_finish::Triggers::of(&effects);
         let mut ended = Vec::new();
-        for (job_id, events) in effects {
-            self.after_commit(job_id, &events).await?;
-            ended.extend(run_end::ended_runs(job_id, &events));
+        for (job_id, events) in &effects {
+            self.after_commit(*job_id, events).await?;
+            ended.extend(run_end::ended_runs(*job_id, events));
         }
+        Box::pin(quota::cancel_blocked::cancel_new_work(self, &effects)).await;
         for run in &ended {
             Box::pin(run_end::cancel_jobs_requested_by(self, run, metadata)).await?;
         }
@@ -186,9 +189,7 @@ impl Jobs {
                     Err(error) => Err(bc_jobs::ports::PortError::StoredStateRejected(error)),
                 },
                 JobEvent::RunCancellationRequested(fact) => {
-                    self.transport
-                        .request_stop(fact.run_id, &fact.reason_code)
-                        .await
+                    self.transport.request_stop(fact.run_id, fact.cause).await
                 }
                 JobEvent::RunCancelled(fact) => {
                     match job

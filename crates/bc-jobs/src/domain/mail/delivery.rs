@@ -1,6 +1,7 @@
 use super::refusal::{BadAddress, BadAddressReason, MailRefusal};
 use crate::domain::directory::listing::{DirectoryEntry, RestartObstacles, RestartStanding};
 use crate::domain::ids::{AgentId, JobId};
+use crate::domain::quota::RefusedPlaces;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecipientKind {
@@ -39,17 +40,35 @@ pub struct Recipient {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RestartRefusal {
+    TypeRetired,
+    QuotaExhausted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RefusedRestart {
     pub address: AgentId,
+    pub reason: RestartRefusal,
 }
 
 impl RefusedRestart {
     pub fn code(&self) -> &'static str {
-        "restart_refused_type_retired"
+        match self.reason {
+            RestartRefusal::TypeRetired => "restart_refused_type_retired",
+            RestartRefusal::QuotaExhausted => "quota_exhausted",
+        }
     }
 
     pub fn message(&self) -> &'static str {
-        "The agent restarts on a retired runner type: the mail stays unread at this address."
+        match self.reason {
+            RestartRefusal::TypeRetired => {
+                "The agent restarts on a retired runner type: the mail stays unread at this address."
+            }
+            RestartRefusal::QuotaExhausted => {
+                "The user this work runs for has used up their quota: the agent does not \
+                 restart and the mail stays unread at this address."
+            }
+        }
     }
 }
 
@@ -65,14 +84,17 @@ pub struct Delivery {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Deliveries(pub Vec<Delivery>);
 
+/// `quota` is where quota refuses a new Job for the user of the sender's
+/// Tree, now. A recipient outside that Tree is refused before it is read.
 pub fn decide_deliveries(
     sender_initial_job: JobId,
     recipients: &[Recipient],
+    quota: RefusedPlaces,
 ) -> Result<Deliveries, MailRefusal> {
     let mut deliveries = Vec::with_capacity(recipients.len());
     let mut bad = Vec::new();
     for recipient in recipients {
-        match decide_one(sender_initial_job, recipient) {
+        match decide_one(sender_initial_job, recipient, quota) {
             Ok(delivery) => deliveries.push(delivery),
             Err(reason) => bad.push(BadAddress {
                 address: recipient.address,
@@ -90,6 +112,7 @@ pub fn decide_deliveries(
 fn decide_one(
     sender_initial_job: JobId,
     recipient: &Recipient,
+    quota: RefusedPlaces,
 ) -> Result<Delivery, BadAddressReason> {
     let held = match &recipient.standing {
         AddressStanding::Unknown => return Err(BadAddressReason::RecipientUnknown),
@@ -109,21 +132,32 @@ fn decide_one(
         starts_restart: starts_restart && recipient.kind == RecipientKind::Direct,
         refused_restart,
     };
-    match held.entry.restart_standing(held.obstacles) {
+    match held.entry.restart_standing_under(held.obstacles, quota) {
         RestartStanding::Running | RestartStanding::RestartInFlight => {
             Ok(delivery(true, false, None))
         }
         RestartStanding::NoSavedState | RestartStanding::ParentJobTerminal => {
             Err(BadAddressReason::RecipientCannotRestart)
         }
-        RestartStanding::TypeRetired => {
-            let refused = (recipient.kind == RecipientKind::Direct).then_some(RefusedRestart {
-                address: recipient.address,
-            });
-            Ok(delivery(false, false, refused))
-        }
+        RestartStanding::TypeRetired => Ok(delivery(
+            false,
+            false,
+            refused(recipient, RestartRefusal::TypeRetired),
+        )),
+        RestartStanding::QuotaExhausted => Ok(delivery(
+            false,
+            false,
+            refused(recipient, RestartRefusal::QuotaExhausted),
+        )),
         RestartStanding::Allowed => Ok(delivery(false, true, None)),
     }
+}
+
+fn refused(recipient: &Recipient, reason: RestartRefusal) -> Option<RefusedRestart> {
+    (recipient.kind == RecipientKind::Direct).then_some(RefusedRestart {
+        address: recipient.address,
+        reason,
+    })
 }
 
 #[cfg(test)]

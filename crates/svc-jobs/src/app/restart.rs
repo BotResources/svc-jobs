@@ -6,6 +6,7 @@ use bc_jobs::domain::priority::PriorityBasis;
 use bc_jobs::ports::restart::RestartWakes;
 use bc_jobs::ports::user::UserMaxPriorityReader;
 
+use super::quota::gate as quota;
 use super::write::{JobChange, PriorityPremise};
 use super::{Jobs, service_metadata};
 use crate::error::ServiceError;
@@ -48,7 +49,8 @@ async fn restart_run(jobs: &Jobs, origin_run_id: RunId) -> Result<(), ServiceErr
             |user| user.applicable(&jobs.limits),
         ),
     };
-    let result = match restart_job(&origin, ParentContext::of(parent.as_ref()), command) {
+    let quota = quota::refused_places(jobs, origin.triggered_by()).await?;
+    let result = match restart_job(&origin, ParentContext::of(parent.as_ref()), command, quota) {
         Ok(result) => result,
         Err(refusal) => return refused(jobs, origin_run_id, &refusal).await,
     };

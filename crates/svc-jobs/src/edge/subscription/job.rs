@@ -4,6 +4,7 @@ use std::sync::Arc;
 use async_graphql::Result;
 use bc_jobs::domain::access::PrincipalFacts;
 use bc_jobs::domain::ids::JobId;
+use bc_jobs::domain::quota::RefusalsByUser;
 use bc_jobs::event::job::JobEvent;
 use br_util_graphql::Affordance;
 use futures::Stream;
@@ -79,6 +80,7 @@ pub fn job_stream(
                             job: GqlJobDetail {
                                 job: Arc::clone(&projected.job),
                                 tree: Arc::clone(&projected.tree),
+                                refusals: Arc::clone(&projected.refusals),
                             },
                             affordances: projected.affordances.clone(),
                         });
@@ -103,6 +105,7 @@ fn snapshot_of(projected: &Projection) -> GqlJobStreamMessage {
         job: GqlJobDetail {
             job: Arc::clone(&projected.job),
             tree: Arc::clone(&projected.tree),
+            refusals: Arc::clone(&projected.refusals),
         },
         affordances: projected.affordances.clone(),
     })
@@ -132,6 +135,7 @@ struct Projection {
     job: Arc<bc_jobs::domain::job::Job>,
     tree: Arc<JobTree>,
     affordances: Vec<Affordance>,
+    refusals: Arc<RefusalsByUser>,
 }
 
 async fn projection(
@@ -143,13 +147,16 @@ async fn projection(
         return Ok(None);
     };
     let parent = project::parent_of(&state.store, &job).await?;
-    let affordances = project::affordances_of(&job, parent.as_deref(), principal)?;
     let tree = JobTree::rooted_at(&state.store, job_id)
         .await
         .map_err(edge_error)?;
+    let refusals = project::refusals_of(state, std::iter::once(&job).chain(tree.jobs())).await?;
+    let affordances =
+        project::affordances_of(&job, parent.as_deref(), refusals.for_job(&job), principal)?;
     Ok(Some(Projection {
         job: Arc::new(job),
         tree: Arc::new(tree),
         affordances,
+        refusals: Arc::new(refusals),
     }))
 }

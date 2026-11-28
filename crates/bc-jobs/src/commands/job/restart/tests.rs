@@ -34,7 +34,12 @@ fn an_origin_of_a_scrubbed_tree_cannot_be_restarted() {
         .in_a_scrubbed_tree(ts(900))
         .build();
     assert_eq!(
-        restart_job(&origin, ParentContext::Root, command(run_id)),
+        restart_job(
+            &origin,
+            ParentContext::Root,
+            command(run_id),
+            crate::domain::quota::RefusedPlaces::NONE
+        ),
         Err(JobsError::TreeScrubbed)
     );
 }
@@ -49,7 +54,12 @@ fn an_origin_whose_request_data_was_erased_cannot_be_restarted() {
         .with_request_data_erased(ts(400))
         .build();
     assert_eq!(
-        restart_job(&origin, ParentContext::Root, command(run_id)),
+        restart_job(
+            &origin,
+            ParentContext::Root,
+            command(run_id),
+            crate::domain::quota::RefusedPlaces::NONE
+        ),
         Err(JobsError::RequestDataErased)
     );
 }
@@ -57,7 +67,15 @@ fn an_origin_whose_request_data_was_erased_cannot_be_restarted() {
 #[test]
 fn a_restart_of_a_job_that_is_its_own_parent_is_its_own_parent_and_keeps_the_initial_job() {
     let (origin, run) = finished_origin();
-    let fact = queued(restart_job(&origin, ParentContext::Root, command(run)).unwrap());
+    let fact = queued(
+        restart_job(
+            &origin,
+            ParentContext::Root,
+            command(run),
+            crate::domain::quota::RefusedPlaces::NONE,
+        )
+        .unwrap(),
+    );
     assert_eq!(fact.parent_job_id, None);
     assert_eq!(fact.initial_job_id, Some(origin.id()));
     assert_eq!(fact.restart_of_run_id, Some(run));
@@ -76,7 +94,15 @@ fn a_restart_keeps_the_requester_the_passport_and_the_work_of_its_origin() {
         .with_max_attempts(4)
         .with_run(run)
         .build();
-    let fact = queued(restart_job(&origin, ParentContext::Root, command(run_id)).unwrap());
+    let fact = queued(
+        restart_job(
+            &origin,
+            ParentContext::Root,
+            command(run_id),
+            crate::domain::quota::RefusedPlaces::NONE,
+        )
+        .unwrap(),
+    );
     assert_eq!(fact.requester, Some(requester));
     assert_eq!(fact.passport.as_ref(), origin.passport());
     assert_eq!(fact.max_attempts, origin.max_attempts());
@@ -95,8 +121,15 @@ fn a_restart_below_a_parent_hangs_where_the_origin_hung_and_inherits_its_priorit
         .with_initial_job(parent.initial_job_id())
         .with_run(run)
         .build();
-    let fact =
-        queued(restart_job(&origin, ParentContext::Loaded(&parent), command(run_id)).unwrap());
+    let fact = queued(
+        restart_job(
+            &origin,
+            ParentContext::Loaded(&parent),
+            command(run_id),
+            crate::domain::quota::RefusedPlaces::NONE,
+        )
+        .unwrap(),
+    );
     assert_eq!(fact.parent_job_id, Some(parent.id()));
     assert_eq!(fact.initial_job_id, Some(parent.initial_job_id()));
     assert_eq!(fact.effective_priority, parent.priority().effective());
@@ -115,7 +148,13 @@ fn a_restart_under_a_terminal_parent_is_refused() {
         .with_run(run)
         .build();
     assert_eq!(
-        restart_job(&origin, ParentContext::Loaded(&parent), command(run_id)).err(),
+        restart_job(
+            &origin,
+            ParentContext::Loaded(&parent),
+            command(run_id),
+            crate::domain::quota::RefusedPlaces::NONE
+        )
+        .err(),
         Some(JobsError::ParentJobTerminal {
             parent_job_id: parent.id().as_uuid()
         })
@@ -125,7 +164,15 @@ fn a_restart_under_a_terminal_parent_is_refused() {
 #[test]
 fn a_restart_of_a_run_the_origin_never_had_is_refused() {
     let (origin, _) = finished_origin();
-    assert!(restart_job(&origin, ParentContext::Root, command(run_id())).is_err());
+    assert!(
+        restart_job(
+            &origin,
+            ParentContext::Root,
+            command(run_id()),
+            crate::domain::quota::RefusedPlaces::NONE
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -135,7 +182,15 @@ fn a_manual_retry_successor_of_a_restart_job_is_a_restart_of_the_same_run() {
     use crate::domain::job::resolution::JobFailureCause;
     use crate::fixtures::{manual_retry_id, user};
     let (origin, run) = finished_origin();
-    let fact = queued(restart_job(&origin, ParentContext::Root, command(run)).unwrap());
+    let fact = queued(
+        restart_job(
+            &origin,
+            ParentContext::Root,
+            command(run),
+            crate::domain::quota::RefusedPlaces::NONE,
+        )
+        .unwrap(),
+    );
     let resolution = resolution_id();
     let failed_restart = JobBuilder::new()
         .with_id(fact.job_id)
@@ -157,6 +212,7 @@ fn a_manual_retry_successor_of_a_restart_job_is_a_restart_of_the_same_run() {
             requested_by: user(),
             applicable_maximum: Priority::HIGHEST,
         },
+        crate::domain::quota::RefusedPlaces::NONE,
     )
     .unwrap();
     let ManualRetryOutcome::Started(plan) = outcome else {
@@ -183,6 +239,9 @@ fn a_restart_that_is_refused_for_good_ends_its_wake_and_any_other_error_keeps_it
         },
         JobsError::TreeScrubbed,
         JobsError::RequestDataErased,
+        JobsError::QuotaExhausted {
+            blocked_until: ts(60),
+        },
     ];
     for refusal in ends {
         assert!(refusal_ends_the_wake(&refusal), "{refusal:?}");
@@ -210,8 +269,97 @@ fn a_restart_runs_for_the_user_of_its_origin_stating_no_name_of_theirs() {
         .with_run(run)
         .build();
     // When: the run is restarted
-    let fact = queued(restart_job(&origin, ParentContext::Root, command(run_id)).unwrap());
+    let fact = queued(
+        restart_job(
+            &origin,
+            ParentContext::Root,
+            command(run_id),
+            crate::domain::quota::RefusedPlaces::NONE,
+        )
+        .unwrap(),
+    );
     // Then: the restart Job runs for the same user, known only by id, so that
     // it writes no name back over one renamed since
     assert_eq!(fact.triggered_by, Some(known.without_name()));
+}
+
+mod quota {
+    use super::*;
+    use crate::domain::quota::QuotaMode;
+    use crate::fixtures::{blocked_in, blocked_until};
+
+    #[test]
+    fn the_restart_of_a_top_job_for_a_blocked_user_is_refused_and_ends_the_wake() {
+        // Given: a finished origin with no parent, its user blocked
+        let (origin, run) = finished_origin();
+        for mode in QuotaMode::ALL {
+            // When: the restart Job is decided
+            let result = restart_job(&origin, ParentContext::Root, command(run), blocked_in(mode));
+            // Then: it is refused for quota, and that refusal drops the wake
+            let refusal = result.unwrap_err();
+            assert_eq!(
+                refusal,
+                JobsError::QuotaExhausted {
+                    blocked_until: blocked_until()
+                },
+                "{mode:?}"
+            );
+            assert!(refusal_ends_the_wake(&refusal));
+        }
+    }
+
+    #[test]
+    fn the_restart_of_a_child_is_refused_only_once_children_are() {
+        // Given: a finished child below a live parent, its user blocked
+        let parent = JobBuilder::new()
+            .with_run(RunBuilder::new(1).started(ts(1)).build())
+            .build();
+        let run = RunBuilder::new(1).started(ts(5)).completed(ts(10)).build();
+        let run_id = run.id();
+        let origin = JobBuilder::new()
+            .with_parent(parent.id())
+            .with_initial_job(parent.initial_job_id())
+            .with_run(run)
+            .build();
+        let under = ParentContext::Loaded(&parent);
+        // When/Then: STOP_NEW_TOP_JOBS restarts it, the stricter modes refuse it
+        assert!(
+            restart_job(
+                &origin,
+                under,
+                command(run_id),
+                blocked_in(QuotaMode::StopNewTopJobs)
+            )
+            .is_ok()
+        );
+        for mode in [QuotaMode::StopNewJobs, QuotaMode::StopAndCancel] {
+            assert!(
+                matches!(
+                    restart_job(&origin, under, command(run_id), blocked_in(mode)),
+                    Err(JobsError::QuotaExhausted { .. })
+                ),
+                "{mode:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_scrubbed_tree_is_named_before_quota() {
+        let run = RunBuilder::new(1).started(ts(5)).completed(ts(10)).build();
+        let run_id = run.id();
+        let origin = JobBuilder::new()
+            .with_run(run)
+            .with_resolution(JobResolution::cancelled(resolution_id(), ts(300)))
+            .in_a_scrubbed_tree(ts(900))
+            .build();
+        assert_eq!(
+            restart_job(
+                &origin,
+                ParentContext::Root,
+                command(run_id),
+                blocked_in(QuotaMode::StopNewJobs)
+            ),
+            Err(JobsError::TreeScrubbed)
+        );
+    }
 }

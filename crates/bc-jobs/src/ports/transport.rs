@@ -6,9 +6,10 @@ use crate::domain::attempts::AttemptNumber;
 use crate::domain::config::RunnerConfig;
 use crate::domain::ids::{JobId, RunId};
 use crate::domain::job::{Job, JobCall};
-use crate::domain::keys::{InstanceKey, ReasonCode, RunnerTypeKey};
+use crate::domain::keys::{InstanceKey, RunnerTypeKey};
 use crate::domain::passport::JobPassport;
 use crate::domain::payload::JobPayload;
+use crate::domain::quota::StopCause;
 use crate::domain::references::KnownUser;
 use crate::error::JobsError;
 use crate::ports::PortError;
@@ -72,7 +73,7 @@ impl TriggerSequence {
 pub trait RunnerTransport: Send + Sync {
     async fn dispatch(&self, trigger: &RunTrigger) -> Result<TriggerSequence, PortError>;
 
-    async fn request_stop(&self, run_id: RunId, reason_code: &ReasonCode) -> Result<(), PortError>;
+    async fn request_stop(&self, run_id: RunId, cause: Option<StopCause>) -> Result<(), PortError>;
 
     async fn withdraw_stop(&self, run_id: RunId) -> Result<(), PortError>;
 

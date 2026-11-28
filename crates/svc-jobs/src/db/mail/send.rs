@@ -28,6 +28,7 @@ impl MailSender for PgStore {
         request: SendMail<'_>,
         minting: Minting<'_>,
     ) -> Result<Result<Sent, RunnerRefusal>, PortError> {
+        let quota = request.quota;
         let mut tx = self.begin().await?;
         let context = match require_work(&mut tx, request.work, true).await? {
             Ok(context) => context,
@@ -55,7 +56,7 @@ impl MailSender for PgStore {
             return Ok(Err(refusal.into()));
         }
         let recipients = recipients_of(&mut tx, &content).await?;
-        let Deliveries(plan) = match decide_deliveries(context.initial_job_id, &recipients) {
+        let Deliveries(plan) = match decide_deliveries(context.initial_job_id, &recipients, quota) {
             Ok(plan) => plan,
             Err(refusal) => return Ok(Err(refusal.into())),
         };
@@ -120,6 +121,7 @@ impl MailSender for PgStore {
                 .collect(),
         }))
     }
+
     async fn note_refused_mail(
         &self,
         request: RefusedMail<'_>,

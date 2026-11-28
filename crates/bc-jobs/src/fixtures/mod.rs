@@ -134,3 +134,21 @@ mod run_builder;
 
 pub use job_builder::JobBuilder;
 pub use run_builder::RunBuilder;
+
+/// The instant a fixture block ends: an hour after `ts(0)`, the instant the
+/// quota decisions of the fixtures are taken at.
+pub fn blocked_until() -> DateTime<Utc> {
+    ts(3_600)
+}
+
+/// Where quota refuses a new Job, now, for a user the bucket blocks until
+/// [`blocked_until`], in `mode`.
+pub fn blocked_in(mode: crate::domain::quota::QuotaMode) -> crate::domain::quota::RefusedPlaces {
+    crate::domain::quota::QuotaEnforcement::on(mode).refused_places(
+        Some(&user()),
+        crate::domain::quota::QuotaStanding::Listed {
+            blocked_until: blocked_until(),
+        },
+        ts(0),
+    )
+}

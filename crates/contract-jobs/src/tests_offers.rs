@@ -1,6 +1,6 @@
 use super::*;
 
-const OFFERS: [(&str, &str); 50] = [
+const OFFERS: [(&str, &str); 52] = [
     ("integration.cmd.jobs.job.cancel.v1", CMD_JOB_CANCEL_V1),
     ("integration.cmd.jobs.job.cancel.v2", CMD_JOB_CANCEL_V2),
     ("integration.cmd.jobs.job.cancel.v3", CMD_JOB_CANCEL_V3),
@@ -120,13 +120,15 @@ const OFFERS: [(&str, &str); 50] = [
         CMD_JOBS_RUNNER_STARTED_RUNNER_TYPE,
     ),
     ("jobs.dispatch_mode.{runner_type}", KV_JOBS_DISPATCH_MODE),
+    ("jobs.quota_enforcement", KV_JOBS_QUOTA_ENFORCEMENT),
     ("jobs.runner_type.{runner_type}", KV_JOBS_RUNNER_TYPE),
     ("{run_id}", KV_RUN_ID),
     ("{runner_type}.{instance_key}", KV_RUNNER_TYPE_INSTANCE_KEY),
+    ("{user_id}", KV_USER_ID),
 ];
 
 #[test]
-fn the_fifty_offers_of_jobs_0_7_each_have_their_constant() {
+fn the_fifty_two_offers_of_jobs_0_10_each_have_their_constant() {
     for (offer, constant) in OFFERS {
         assert_eq!(constant, offer);
     }
@@ -137,7 +139,7 @@ fn no_two_subjects_prefixes_filters_streams_or_buckets_share_a_name() {
     use runner::*;
     use runner_surface::*;
     let mut names: Vec<&str> = OFFERS.iter().map(|(offer, _)| *offer).collect();
-    assert_eq!(names.len(), 50);
+    assert_eq!(names.len(), 52);
     names.extend([
         TRIGGER_FILTER,
         CLAIM_FILTER,
@@ -159,6 +161,7 @@ fn no_two_subjects_prefixes_filters_streams_or_buckets_share_a_name() {
         LOG_STREAM,
         CANCEL_BUCKET,
         PRESENCE_BUCKET,
+        quota::QUOTA_BLOCKED_BUCKET,
     ]);
     let total = names.len();
     assert!(names.iter().all(|name| !name.is_empty()));
@@ -211,6 +214,7 @@ fn every_reason_code_the_rejection_offers_name_has_a_text_constant() {
             "max_attempts_above_ceiling",
         ),
         (REASON_PARENT_JOB_UNKNOWN, "parent_job_unknown"),
+        (REASON_QUOTA_EXHAUSTED, "quota_exhausted"),
     ];
     let command = [
         (REASON_NOT_REQUESTER, "not_requester"),

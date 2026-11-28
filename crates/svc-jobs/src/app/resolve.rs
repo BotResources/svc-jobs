@@ -191,7 +191,7 @@ async fn cancel_once(
     }
     let result = job.cancel(CancelJob {
         resolution_id,
-        requester,
+        requester: requester.clone(),
     })?;
     let descendants = jobs.store.load_cancel_reach(job_id).await?;
     let mut cascaded: Vec<JobChange> = Vec::new();
@@ -204,9 +204,7 @@ async fn cancel_once(
         };
         let cascade = descendant.cancel(CancelJob {
             resolution_id: ResolutionId::new(jobs.ids.next())?,
-            requester: CancelRequester::Cascade {
-                originating_job_id: order.originating_job_id,
-            },
+            requester: requester.cascading_from(order.originating_job_id),
         })?;
         cascaded.push(
             JobChange::new(order.job_id, Some(descendant.clone()), cascade.events)

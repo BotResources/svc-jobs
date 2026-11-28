@@ -107,7 +107,8 @@ pub fn of_domain(error: &JobsError) -> EdgeError {
         | JobsError::RunNotReserved { .. }
         | JobsError::ReservationWithinDelay { .. }
         | JobsError::TriggerNotStranded { .. }
-        | JobsError::StaleLoss { .. } => EdgeError::invalid_state(),
+        | JobsError::StaleLoss { .. }
+        | JobsError::QuotaExhausted { .. } => EdgeError::invalid_state(),
 
         JobsError::RunNotFound { .. } | JobsError::ParentJobUnknown { .. } => {
             EdgeError::not_found()

@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use async_graphql::{Context, Object, Result, SimpleObject};
 use bc_jobs::domain::job::Job;
+use bc_jobs::domain::quota::{RefusalsByUser, RefusedPlaces};
 use bc_jobs::domain::references::KnownUser;
 use br_util_graphql::Affordance;
 use chrono::{DateTime, Utc};
@@ -93,6 +94,8 @@ pub struct GqlJobView {
     pub job: Arc<Job>,
     pub parent: Option<Arc<Job>>,
     pub tree: Arc<JobTree>,
+    /// The quota of the users of the Job and of its Tree, read once.
+    pub refusals: Arc<RefusalsByUser>,
 }
 
 #[Object(name = "JobsJobView")]
@@ -101,11 +104,17 @@ impl GqlJobView {
         GqlJobDetail {
             job: Arc::clone(&self.job),
             tree: Arc::clone(&self.tree),
+            refusals: Arc::clone(&self.refusals),
         }
     }
 
     async fn affordances(&self, ctx: &Context<'_>) -> Result<Vec<Affordance>> {
-        project::affordances_of(&self.job, self.parent.as_deref(), &principal(ctx)?)
+        project::affordances_of(
+            &self.job,
+            self.parent.as_deref(),
+            self.refusals.for_job(&self.job),
+            &principal(ctx)?,
+        )
     }
 }
 
@@ -113,6 +122,7 @@ impl GqlJobView {
 pub struct GqlJobSummaryView {
     pub job: Arc<Job>,
     pub parent: Option<Arc<Job>>,
+    pub quota: RefusedPlaces,
 }
 
 #[Object(name = "JobsJobSummaryView")]
@@ -122,7 +132,12 @@ impl GqlJobSummaryView {
     }
 
     async fn affordances(&self, ctx: &Context<'_>) -> Result<Vec<Affordance>> {
-        project::affordances_of(&self.job, self.parent.as_deref(), &principal(ctx)?)
+        project::affordances_of(
+            &self.job,
+            self.parent.as_deref(),
+            self.quota,
+            &principal(ctx)?,
+        )
     }
 }
 

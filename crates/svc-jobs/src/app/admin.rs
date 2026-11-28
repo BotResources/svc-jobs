@@ -17,6 +17,7 @@ use bc_jobs::ports::user::UserMaxPriorityReader;
 use br_core_events::{Actor, EventMetadata};
 use uuid::Uuid;
 
+use super::quota::gate as quota;
 use super::write::{JobChange, PriorityPremise};
 use super::{Jobs, resolve};
 use crate::error::ServiceError;
@@ -126,10 +127,12 @@ async fn start_manual_retry(
         admitted_under,
         user_maximum.as_ref(),
     );
+    let quota = quota::refused_places(jobs, predecessor.triggered_by()).await?;
     let outcome = decide_manual_retry(
         predecessor,
         ParentContext::of(parent.as_ref()),
         command.clone(),
+        quota,
     )?;
     match outcome {
         ManualRetryOutcome::AlreadyStarted => Ok(()),

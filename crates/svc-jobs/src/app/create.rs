@@ -4,6 +4,7 @@ use bc_jobs::domain::directory::caller_address;
 use bc_jobs::domain::ids::{KnownUserId, RunId};
 use bc_jobs::domain::ownership::ActorRef;
 use bc_jobs::domain::priority::PriorityBasis;
+use bc_jobs::domain::quota::RefusedPlaces;
 use bc_jobs::domain::requester::Requester;
 use bc_jobs::ports::fleet::FleetReader;
 use bc_jobs::ports::job::JobReader;
@@ -20,6 +21,7 @@ pub use refusal::reject_malformed;
 use refusal::{caller_of, reject};
 use repeat::queued_again;
 
+use super::quota::gate as quota;
 use super::write::{CallerAddressPremise, PriorityPremise};
 use super::{Jobs, acting, write};
 use crate::error::ServiceError;
@@ -171,11 +173,17 @@ async fn decide(
     let runs_for = command
         .user_the_work_runs_for(parent.as_ref())
         .unwrap_or_default();
-    let user_maximum = match runs_for {
+    let user_maximum = match &runs_for {
         Some(user) => Some(
             UserMaxPriorityReader::load_one(&jobs.store, KnownUserId::new(user.id().0)?).await?,
         ),
         None => None,
+    };
+    // A Job that exists already is answered by the repeat, which weighs no
+    // quota: its entry is read only for a new Job.
+    let quota = match existing {
+        Some(_) => RefusedPlaces::NONE,
+        None => quota::refused_places(jobs, runs_for.as_ref()).await?,
     };
     let outcome = create_job(
         command.clone(),
@@ -183,6 +191,7 @@ async fn decide(
         parent.as_ref(),
         user_maximum.as_ref(),
         &jobs.limits,
+        quota,
     );
     match outcome {
         Ok(CreateOutcome::AlreadyQueued) => Ok(()),

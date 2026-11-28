@@ -75,6 +75,10 @@ spec:
               value: {{ .Values.retention.days | int64 | quote }}
             - name: JOBS_CANCELLED_RETENTION_DAYS
               value: {{ .Values.retention.cancelledDays | int64 | quote }}
+            - name: JOBS_QUOTA_ENABLED
+              value: {{ .Values.quota.enabled | toString | quote }}
+            - name: JOBS_QUOTA_ENFORCEMENT
+              value: {{ .Values.quota.enforcement | quote }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

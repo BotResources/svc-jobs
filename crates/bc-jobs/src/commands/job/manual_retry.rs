@@ -4,6 +4,7 @@ use crate::domain::ids::{JobId, ManualRetryId, ResolutionId};
 use crate::domain::job::Job;
 use crate::domain::job::parenting::ParentContext;
 use crate::domain::priority::{JobPriority, Priority, PriorityBasis};
+use crate::domain::quota::RefusedPlaces;
 use crate::domain::references::KnownUser;
 use crate::domain::run::origin::RunOrigin;
 use crate::error::JobsError;
@@ -34,10 +35,13 @@ pub enum ManualRetryOutcome {
     AlreadyStarted,
 }
 
+/// `quota` is where quota refuses a new Job for the user the predecessor runs
+/// for, now: the manual-retry decision weighs it last, as its affordance does.
 pub fn manual_retry(
     predecessor: &Job,
     parent: ParentContext<'_>,
     command: ManualRetryJob,
+    quota: RefusedPlaces,
 ) -> Result<ManualRetryOutcome, JobsError> {
     if let Some(record) = predecessor.manual_retry() {
         if record.matches(command.manual_retry_id, command.successor_job_id) {
@@ -49,7 +53,7 @@ pub fn manual_retry(
             });
         }
     }
-    predecessor.guard_manual_retry(parent)?;
+    predecessor.guard_manual_retry(parent, quota)?;
     if command.successor_job_id == predecessor.id() {
         return Err(JobsError::SelfReference {
             field: "successor_job_id",

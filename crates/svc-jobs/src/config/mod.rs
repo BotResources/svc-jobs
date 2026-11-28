@@ -1,6 +1,7 @@
 mod claims;
 mod env;
 mod nats;
+mod quota;
 mod retention;
 mod tuning;
 
@@ -9,6 +10,7 @@ use std::time::Duration;
 use bc_jobs::domain::attempts::MaxAttempts;
 use bc_jobs::domain::policy::{RetryPolicy, ServiceLimits};
 use bc_jobs::domain::priority::Priority;
+use bc_jobs::domain::quota::QuotaEnforcement;
 use chrono::TimeDelta;
 
 use crate::error::ServiceError;
@@ -20,6 +22,7 @@ pub use tuning::ConsumerTuning;
 
 use env::{read, required};
 use nats::nats_credentials;
+use quota::quota_from_environment;
 use retention::retention_from_environment;
 use tuning::{consumer_tuning, restart_policy};
 
@@ -59,6 +62,7 @@ pub struct Settings {
     pub log_partition_horizon_warning: TimeDelta,
     pub claims: ClaimSettings,
     pub scope_declaration_enabled: bool,
+    pub quota: QuotaEnforcement,
 }
 
 impl Settings {
@@ -161,6 +165,7 @@ impl Settings {
             )?),
             claims: ClaimSettings::from_environment()?,
             scope_declaration_enabled: read("SCOPE_DECLARATION_ENABLED", true)?,
+            quota: quota_from_environment()?,
         })
     }
 }

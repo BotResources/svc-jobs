@@ -40,6 +40,7 @@ async fn a_restart_decided_before_a_scrub_and_committed_after_it_creates_no_job(
             origin_run_id: run,
             applicable_maximum: Priority::DEFAULT,
         },
+        bc_jobs::domain::quota::RefusedPlaces::NONE,
     )
     .expect("the restart is decided on the origin before the scrub");
 

@@ -4,6 +4,7 @@ use uuid::Uuid;
 use crate::domain::access::guard_runs_for;
 use crate::domain::ids::JobId;
 use crate::domain::keys::{ProducerKey, RunnerTypeKey};
+use crate::domain::quota::StopCause;
 use crate::domain::references::KnownUser;
 use crate::domain::requester::{ActsFor, Caller, Requester};
 use crate::error::JobsError;
@@ -122,7 +123,11 @@ pub enum CancelRequester {
     Declarant,
     Cascade {
         originating_job_id: JobId,
+        cause: Option<StopCause>,
     },
+    /// Jobs' own quota enforcement, on a user that became blocked: it cancels
+    /// as an administrator's cancel does.
+    Quota,
     Caller {
         caller: Caller,
         acts_for: ActsFor,
@@ -140,12 +145,38 @@ impl CancelRequester {
             Self::Owner(claim) => claim.guard_owns_the_job(),
             Self::Declarant => guard_service_requested(job_requester),
             Self::Caller { caller, acts_for } => job_requester.guard_cancels(caller, acts_for),
-            Self::Administrator(_) | Self::Cascade { .. } => Ok(()),
+            Self::Administrator(_) | Self::Cascade { .. } | Self::Quota => Ok(()),
         }
     }
 
+    /// A quota cancel is not among them: reaching a Job that has just ended,
+    /// it is refused `job_already_terminal`, so that it never removes the
+    /// directory of work that ended on its own.
     pub fn may_cancel_a_terminal_job(&self) -> bool {
         matches!(self, Self::Caller { .. } | Self::Cascade { .. })
+    }
+
+    /// Why the Runs this cancel reaches are asked to stop, when the runner must
+    /// know it: a quota cancel and the cascade it starts say so.
+    pub fn stop_cause(&self) -> Option<StopCause> {
+        match self {
+            Self::Quota => Some(StopCause::QuotaExhausted),
+            Self::Cascade { cause, .. } => *cause,
+            Self::Administrator(_)
+            | Self::User(_)
+            | Self::Owner(_)
+            | Self::Declarant
+            | Self::Caller { .. } => None,
+        }
+    }
+
+    /// The requester of the cancel this one cascades to the Jobs below
+    /// `originating_job_id`.
+    pub fn cascading_from(&self, originating_job_id: JobId) -> Self {
+        Self::Cascade {
+            originating_job_id,
+            cause: self.stop_cause(),
+        }
     }
 }
 

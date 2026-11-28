@@ -13,6 +13,7 @@ use crate::domain::passport::JobPassport;
 use crate::domain::payload::JobPayload;
 use crate::domain::policy::ServiceLimits;
 use crate::domain::priority::{JobPriority, Priority, PriorityBasis, UserMaxPriority};
+use crate::domain::quota::{RefusedPlaces, TreePlace};
 use crate::domain::references::{KnownUser, SourceReference};
 use crate::domain::requester::Requester;
 use crate::error::JobsError;
@@ -67,12 +68,19 @@ impl CreateJob {
     }
 }
 
+/// `quota` is where quota refuses a new Job for the user the work runs for,
+/// now ([`QuotaEnforcement::refused_places`]); it is judged first after the
+/// repeat, so that a blocked user's Job is refused for quota even below a
+/// parent that quota already cancelled.
+///
+/// [`QuotaEnforcement::refused_places`]: crate::domain::quota::QuotaEnforcement::refused_places
 pub fn create_job(
     command: CreateJob,
     existing: Option<&Job>,
     parent: Option<&Job>,
     user_maximum: Option<&UserMaxPriority>,
     limits: &ServiceLimits,
+    quota: RefusedPlaces,
 ) -> Result<CreateOutcome, JobsError> {
     if let Some(existing) = existing {
         if existing.id() != command.id {
@@ -88,6 +96,7 @@ pub fn create_job(
             })
         };
     }
+    quota.guard_admits(TreePlace::of(command.parent_job_id))?;
     if let Some(requested) = command.max_attempts {
         requested.guard_under_ceiling(limits.max_attempts_ceiling())?;
     }

@@ -32,6 +32,7 @@ assert_plain_integers() {
     local rendered pairs
     rendered="$(helm template ci "${chart}" "$@")"
     pairs="$(awk '
+        /^ +- name: JOBS_QUOTA_[A-Z_]+$/ { name = ""; next }
         /^ +- name: (PORT|JOBS_[A-Z0-9_]+)$/ { name = $3; next }
         name != "" && /^ +value: / { value = $2; gsub(/"/, "", value); print name "=" value; name = ""; next }
         { name = "" }
@@ -69,5 +70,16 @@ assert_refused "saved state of 1MB" --set-string savedState.maxBytes=1MB
 assert_refused "cancelled retention of 08" --set-string retention.cancelledDays=08
 assert_refused "retention of 010" --set-string retention.days=010
 assert_refused "port of 08006" --set-string port=08006
+assert_refused "quota mode outside the three" --set-string quota.enforcement=STOP_EVERYTHING
+assert_refused "quota enabled given as text" --set-string quota.enabled=yes
+
+quota_env="$(helm template ci "${chart}" --set quota.enabled=true --set quota.enforcement=STOP_AND_CANCEL \
+    | awk '/^ +- name: JOBS_QUOTA_/ { name = $3; next } name != "" && /^ +value: / { print name "=" $2; name = "" }')"
+if [[ "${quota_env}" != $'JOBS_QUOTA_ENABLED="true"\nJOBS_QUOTA_ENFORCEMENT="STOP_AND_CANCEL"' ]]; then
+    echo "::error::quota settings render as '${quota_env}'"
+    failures=$((failures + 1))
+else
+    echo "quota settings: rendered as declared"
+fi
 
 exit "$((failures > 0))"

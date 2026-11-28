@@ -2,6 +2,7 @@ use crate::commands::{CommandWarning, JobCommandResult};
 use crate::domain::ids::JobId;
 use crate::domain::job::Job;
 use crate::domain::keys::ReasonCode;
+use crate::domain::quota::StopCause;
 use crate::domain::references::KnownUser;
 use crate::domain::run::Run;
 use crate::error::JobsError;
@@ -16,6 +17,7 @@ pub struct RunWithdrawal {
     pub reason_code: ReasonCode,
     pub requested_by: Option<KnownUser>,
     pub originating_job_id: Option<JobId>,
+    pub cause: Option<StopCause>,
 }
 
 impl RunWithdrawal {
@@ -24,6 +26,7 @@ impl RunWithdrawal {
             reason_code: ReasonCode::new(RESOLVED_WITHOUT_RUN)?,
             requested_by: None,
             originating_job_id: None,
+            cause: None,
         })
     }
 }
@@ -69,6 +72,7 @@ impl Job {
             reason_code: withdrawal.reason_code.clone(),
             requested_by: withdrawal.requested_by.clone(),
             originating_job_id: withdrawal.originating_job_id,
+            cause: withdrawal.cause,
         })
     }
 }

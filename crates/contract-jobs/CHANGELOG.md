@@ -5,8 +5,38 @@ here. This crate is the inter-BC contract: a breaking change here ripples to
 every consumer, so each version is deliberate. Release headings are plain
 `## x.y.z` — the release pipeline greps that exact form before tagging.
 
-## Unreleased
+## 0.9.0 - 2026-11-28
 
+Implements the quota offers of Jobs 0.10.0. No subject, constant, type or field of
+contract-jobs 0.8.0 is removed or renamed.
+
+- `{user_id}` in the bucket `JOBS_QUOTA_BLOCKED`: `KV_USER_ID`,
+  `quota::QUOTA_BLOCKED_BUCKET`, `quota::quota_blocked_key(user_id)` (the user id,
+  lowercase and hyphenated), `quota::quota_blocked_user(key)` (the user of a key in
+  that form only) and the value `quota::QuotaBlock { version, blocked_until }`. A
+  missing `version` reads as 1. The quota service of a deployment writes the bucket;
+  Jobs reads and watches it.
+- `jobs.quota_enforcement` in `PUBLISHED_LANGUAGE`: `KV_JOBS_QUOTA_ENFORCEMENT`,
+  `quota::QUOTA_ENFORCEMENT_KEY` and the value
+  `quota::QuotaEnforcement { version, enabled, mode }`, with the closed
+  `quota::QuotaEnforcementMode` (`StopNewTopJobs`, `StopNewJobs`, `StopAndCancel`;
+  `STOP_NEW_TOP_JOBS`, `STOP_NEW_JOBS`, `STOP_AND_CANCEL`, also as the
+  `quota::QUOTA_MODE_*` constants), `as_str()` and `from_code()`.
+- `{run_id}` in `JOBS_CANCEL`: `runner::CancelRun` gains the optional
+  `cause: Option<Reason<runner::CancelCause>>`, written only by a quota cancel, as
+  `QUOTA_EXHAUSTED` (`runner::CancelCause::QuotaExhausted`,
+  `runner::CANCEL_CAUSE_QUOTA_EXHAUSTED`). Every other entry carries no `cause` and
+  is written as before; an entry of version 1 without the field still reads, and a
+  cause outside the set keeps the entry readable as an unknown word.
+- `event_v2::REASON_QUOTA_EXHAUSTED` (`quota_exhausted`): the reason code of a
+  `creation_rejected` (version 2 payload unchanged) and of a refused manual retry.
+- `quota::QUOTA_WIRE_VERSION` (`1`): the payload schema version of the blocked
+  user entry and of the quota enforcement entry, their own constant; a missing
+  `version` reads as it.
+- `runner::CancelRun::new(run_id)` and `runner::CancelRun::with_cause(run_id,
+  cause)`: the cancel entry of version 1, without and with a cause.
+- Breaking for struct literals of `runner::CancelRun`: they need the `cause` field
+  (or use the constructors).
 - `event::REASON_DUPLICATE_ACTIVE_ENTITY` is documented as no longer emitted:
   since svc-jobs 0.8.0 a source reference may carry any number of live Jobs.
   The constant and its value are unchanged, so no consumer has to change.

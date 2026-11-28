@@ -44,7 +44,7 @@ impl QueryRoot {
             .await
             .map_err(edge_error)?;
         let cursors: Vec<String> = page.jobs.iter().map(list::cursor_of).collect();
-        let views = project::summary_views(&state.store, page.jobs)
+        let views = project::summary_views(state, page.jobs)
             .await?
             .into_iter()
             .zip(cursors)
@@ -63,7 +63,7 @@ impl QueryRoot {
             .ok_or_else(|| {
                 async_graphql::Error::from(EdgeError::not_found().with_reason("job_not_found"))
             })?;
-        project::view_of_job(&state.store, job).await
+        project::view_of_job(state, job).await
     }
 
     async fn jobs_tree_agents(
@@ -100,7 +100,7 @@ impl QueryRoot {
             .map_err(edge_error)?;
         match found {
             None => Ok(None),
-            Some(job) => Ok(Some(project::view_of_job(&state.store, job).await?)),
+            Some(job) => Ok(Some(project::view_of_job(state, job).await?)),
         }
     }
 
@@ -123,7 +123,7 @@ impl QueryRoot {
             .await
             .map_err(edge_error)?;
         let cursors: Vec<String> = page.jobs.iter().map(list::cursor_of).collect();
-        let views = project::summary_views(&state.store, page.jobs)
+        let views = project::summary_views(state, page.jobs)
             .await?
             .into_iter()
             .zip(cursors)
@@ -167,7 +167,7 @@ impl QueryRoot {
             .await
             .map_err(edge_error)?;
         let cursors: Vec<String> = page.jobs.iter().map(list::cursor_of).collect();
-        let views = project::summary_views(&state.store, page.jobs)
+        let views = project::summary_views(state, page.jobs)
             .await?
             .into_iter()
             .zip(cursors)
@@ -184,11 +184,7 @@ impl QueryRoot {
         let job = crate::app::own_jobs::own_job(&state.jobs, &principal, job_id)
             .await
             .map_err(|error| async_graphql::Error::from(of_service(error)))?;
-        let parent = project::parent_of(&state.store, &job).await?;
-        Ok(GqlMyJobView {
-            job: std::sync::Arc::new(job),
-            parent,
-        })
+        project::my_job_view(state, job).await
     }
 
     /// The log lines of a Job that runs for the caller, by Job or Run. Any

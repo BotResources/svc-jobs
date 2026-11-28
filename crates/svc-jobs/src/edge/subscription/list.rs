@@ -193,7 +193,7 @@ async fn upserts(state: &EdgeState, job_ids: &[Uuid]) -> Result<Vec<GqlJobSummar
         return Ok(vec![]);
     }
     let jobs = state.store.load_batch(job_ids).await.map_err(edge_error)?;
-    project::summary_views(&state.store, jobs).await
+    project::summary_views(state, jobs).await
 }
 
 async fn page(
@@ -207,7 +207,7 @@ async fn page(
         .map_err(edge_error)?;
     let ids: HashSet<Uuid> = page.jobs.iter().map(|job| job.id().as_uuid()).collect();
     let cursors: Vec<String> = page.jobs.iter().map(list::cursor_of).collect();
-    let edges: Vec<Edge<GqlJobSummaryView>> = project::summary_views(&state.store, page.jobs)
+    let edges: Vec<Edge<GqlJobSummaryView>> = project::summary_views(state, page.jobs)
         .await?
         .into_iter()
         .zip(cursors)

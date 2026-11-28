@@ -1,8 +1,9 @@
-use bc_jobs::domain::ids::{AgentId, AttachmentId, MailId};
+use bc_jobs::domain::ids::{AgentId, AttachmentId, JobId, MailId};
 use bc_jobs::domain::mail::attachment::AttachmentBody;
 use bc_jobs::domain::mail::author::{MailAuthor, SourceConversation};
 use bc_jobs::domain::mail::content::{AttachmentRef, MailContent};
 use bc_jobs::domain::mail::views::MailRead;
+use bc_jobs::domain::quota::RefusedPlaces;
 use bc_jobs::domain::runner::refusal::RunnerRefusal;
 use bc_jobs::ports::mail::{
     AttachmentStore, MailReader, MailSender, Minting, RefusedMail, SendMail, Sent, UploadAttachment,
@@ -10,7 +11,9 @@ use bc_jobs::ports::mail::{
 use uuid::Uuid;
 
 use super::{Jobs, Outcome, WorkIds, started};
+use crate::app::quota::gate as quota;
 use crate::app::service_metadata;
+use crate::error::ServiceError;
 
 pub struct SendMailInput {
     pub work: WorkIds,
@@ -86,6 +89,7 @@ async fn deliver(jobs: &Jobs, input: SendMailInput) -> Outcome<Sent> {
             .collect(),
     }
     .canonical();
+    let quota = sender_quota(jobs, input.work.job_id).await?;
     let metadata = service_metadata();
     let sent = jobs
         .store
@@ -93,6 +97,7 @@ async fn deliver(jobs: &Jobs, input: SendMailInput) -> Outcome<Sent> {
             SendMail {
                 work: input.work.named(),
                 content,
+                quota,
             },
             Minting {
                 ids: jobs.ids.as_ref(),
@@ -102,6 +107,16 @@ async fn deliver(jobs: &Jobs, input: SendMailInput) -> Outcome<Sent> {
         )
         .await?;
     Ok(sent)
+}
+
+/// Where quota refuses a restart that this mail would wake: every agent of a
+/// Tree works for the user of its Initial Job, the sender's user. A sender
+/// whose Job Jobs does not know is refused by the send itself.
+async fn sender_quota(jobs: &Jobs, job_id: Uuid) -> Result<RefusedPlaces, ServiceError> {
+    match JobId::new(job_id) {
+        Ok(job_id) => quota::refused_places_in_tree_of(jobs, job_id).await,
+        Err(_) => Ok(RefusedPlaces::NONE),
+    }
 }
 
 pub struct AttachmentInput {

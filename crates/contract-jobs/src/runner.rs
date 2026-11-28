@@ -135,6 +135,45 @@ pub struct CancelRun {
     #[serde(default = "wire_version")]
     pub version: u8,
     pub run_id: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<Reason<CancelCause>>,
+}
+
+impl CancelRun {
+    /// The cancel entry of `run_id`, of version 1, with no cause.
+    pub fn new(run_id: Uuid) -> Self {
+        Self {
+            version: WIRE_VERSION,
+            run_id,
+            cause: None,
+        }
+    }
+
+    /// The cancel entry of `run_id`, of version 1, naming why the Run stops.
+    pub fn with_cause(run_id: Uuid, cause: CancelCause) -> Self {
+        Self {
+            cause: Some(Reason::Known(cause)),
+            ..Self::new(run_id)
+        }
+    }
+}
+
+pub const CANCEL_CAUSE_QUOTA_EXHAUSTED: &str = "QUOTA_EXHAUSTED";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CancelCause {
+    QuotaExhausted,
+}
+
+impl CancelCause {
+    pub const ALL: [Self; 1] = [Self::QuotaExhausted];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::QuotaExhausted => CANCEL_CAUSE_QUOTA_EXHAUSTED,
+        }
+    }
 }
 
 pub const STATUS_READY: &str = "READY";

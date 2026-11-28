@@ -33,6 +33,7 @@ pub mod own_jobs;
 pub mod passports;
 pub mod priority;
 pub mod producer;
+pub mod quota;
 pub mod refusal;
 pub mod removed_address;
 pub mod repeat_scene;

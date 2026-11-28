@@ -10,6 +10,7 @@ use crate::domain::mail::content::MailContent;
 use crate::domain::mail::delivery::RefusedRestart;
 use crate::domain::mail::refusal::MailRefusal;
 use crate::domain::mail::views::MailRead;
+use crate::domain::quota::RefusedPlaces;
 use crate::domain::runner::refusal::RunnerRefusal;
 use crate::domain::runner::work::WorkNamed;
 
@@ -18,6 +19,9 @@ pub type Stored<T> = Result<Result<T, RunnerRefusal>, PortError>;
 pub struct SendMail<'a> {
     pub work: WorkNamed<'a>,
     pub content: MailContent,
+    /// Where quota refuses a new Job for the user of the sender's Tree: a
+    /// finished agent standing there does not restart on this mail.
+    pub quota: RefusedPlaces,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

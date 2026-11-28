@@ -7,6 +7,7 @@ pub mod event_v2;
 pub mod graphql_roots;
 #[cfg(feature = "integration")]
 mod integration;
+pub mod quota;
 pub mod reason;
 pub mod runner;
 pub mod runner_surface;
@@ -72,9 +73,14 @@ pub const KV_RUN_ID: &str = "{run_id}";
 pub const KV_RUNNER_TYPE_INSTANCE_KEY: &str = "{runner_type}.{instance_key}";
 pub const KV_JOBS_RUNNER_TYPE: &str = "jobs.runner_type.{runner_type}";
 pub const KV_JOBS_DISPATCH_MODE: &str = "jobs.dispatch_mode.{runner_type}";
+pub const KV_JOBS_QUOTA_ENFORCEMENT: &str = "jobs.quota_enforcement";
+pub const KV_USER_ID: &str = "{user_id}";
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tests_cancel;
 
 #[cfg(test)]
 mod tests_filters;

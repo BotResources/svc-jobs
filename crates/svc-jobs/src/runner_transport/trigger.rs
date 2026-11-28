@@ -3,8 +3,9 @@ use std::collections::HashSet;
 use async_nats::jetstream::stream::RawMessageErrorKind;
 use async_trait::async_trait;
 use bc_jobs::domain::ids::RunId;
-use bc_jobs::domain::keys::{InstanceKey, ReasonCode, RunnerTypeKey};
+use bc_jobs::domain::keys::{InstanceKey, RunnerTypeKey};
 use bc_jobs::domain::payload::{CallMode, JobPayload};
+use bc_jobs::domain::quota::StopCause;
 use bc_jobs::ports::PortError;
 use bc_jobs::ports::transport::{AnnouncedInstance, RunTrigger, RunnerTransport, TriggerSequence};
 use contract_jobs::command_v3;
@@ -94,8 +95,8 @@ impl RunnerTransport for RunnerChannels {
             .ok_or_else(|| transport_error("the broker acknowledged a trigger with sequence 0"))
     }
 
-    async fn request_stop(&self, run_id: RunId, _reason: &ReasonCode) -> Result<(), PortError> {
-        super::cancel::request_stop(self, run_id).await
+    async fn request_stop(&self, run_id: RunId, cause: Option<StopCause>) -> Result<(), PortError> {
+        super::cancel::request_stop(self, run_id, cause).await
     }
 
     async fn withdraw_stop(&self, run_id: RunId) -> Result<(), PortError> {

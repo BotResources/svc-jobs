@@ -1,4 +1,5 @@
 use bc_jobs::domain::ids::RunId;
+use bc_jobs::domain::quota::StopCause;
 use bc_jobs::ports::PortError;
 use contract_jobs::runner as wire;
 use contract_jobs::runner_transport::run_cancel_key;
@@ -6,10 +7,14 @@ use uuid::Uuid;
 
 use super::{RunnerChannels, transport_error};
 
-pub async fn request_stop(channels: &RunnerChannels, run_id: RunId) -> Result<(), PortError> {
-    let entry = wire::CancelRun {
-        version: wire::WIRE_VERSION,
-        run_id: run_id.as_uuid(),
+pub async fn request_stop(
+    channels: &RunnerChannels,
+    run_id: RunId,
+    cause: Option<StopCause>,
+) -> Result<(), PortError> {
+    let entry = match cause {
+        None => wire::CancelRun::new(run_id.as_uuid()),
+        Some(cause) => wire::CancelRun::with_cause(run_id.as_uuid(), wire_cause(cause)),
     };
     let bytes = serde_json::to_vec(&entry).map_err(transport_error)?;
     channels
@@ -46,4 +51,10 @@ pub async fn standing_requests(channels: &RunnerChannels) -> Result<Vec<Uuid>, P
         }
     }
     Ok(standing)
+}
+
+fn wire_cause(cause: StopCause) -> wire::CancelCause {
+    match cause {
+        StopCause::QuotaExhausted => wire::CancelCause::QuotaExhausted,
+    }
 }

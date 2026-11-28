@@ -35,6 +35,7 @@ pub async fn cancel_jobs_requested_by(
             ResolutionId::new(jobs.ids.next())?,
             CancelRequester::Cascade {
                 originating_job_id: ended.job_id,
+                cause: None,
             },
             metadata,
         )

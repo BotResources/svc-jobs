@@ -117,9 +117,15 @@ async fn a_queued_job(fixture: &Fixture, parent: Option<&Job>) -> Job {
         payload: None,
         call: None,
     };
-    let CreateOutcome::Queued(queued) = create_job(declaration, None, parent, None, &limits())
-        .expect("the declaration is accepted")
-    else {
+    let CreateOutcome::Queued(queued) = create_job(
+        declaration,
+        None,
+        parent,
+        None,
+        &limits(),
+        bc_jobs::domain::quota::RefusedPlaces::NONE,
+    )
+    .expect("the declaration is accepted") else {
         panic!("a fresh job id is queued, never already queued");
     };
     commit(fixture, vec![JobChange::new(job_id, None, queued.events)]).await;
@@ -133,7 +139,10 @@ async fn cancel(fixture: &Fixture, job: &Job, originating_job_id: JobId) {
     let result = job
         .cancel(CancelJob {
             resolution_id: ResolutionId::new(Uuid::now_v7()).expect("a v7 resolution id"),
-            requester: CancelRequester::Cascade { originating_job_id },
+            requester: CancelRequester::Cascade {
+                originating_job_id,
+                cause: None,
+            },
         })
         .expect("a queued job cancels");
     commit(

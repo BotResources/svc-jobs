@@ -31,6 +31,7 @@ fn retry_of(predecessor: &Job, successor: JobId) -> Result<ManualRetryOutcome, J
             requested_by: user(),
             applicable_maximum: Priority::DEFAULT,
         },
+        bc_jobs::domain::quota::RefusedPlaces::NONE,
     )
 }
 

@@ -15,6 +15,7 @@ use crate::domain::ownership::JobOwner;
 use crate::domain::passport::JobPassport;
 use crate::domain::payload::JobPayload;
 use crate::domain::priority::Priority;
+use crate::domain::quota::StopCause;
 use crate::domain::references::{KnownUser, SourceReference};
 use crate::domain::requester::Requester;
 use crate::domain::run::failure::RunFailureReport;
@@ -140,6 +141,11 @@ pub struct RunCancellationRequested {
     pub reason_code: ReasonCode,
     pub requested_by: Option<KnownUser>,
     pub originating_job_id: Option<JobId>,
+    /// Why the runner is asked to stop, when it must know: a quota cancel
+    /// says so. Absent from every other stop request, and from those stored
+    /// before Jobs 0.10.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<StopCause>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
