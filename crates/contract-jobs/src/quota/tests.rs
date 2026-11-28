@@ -107,3 +107,14 @@ fn the_enforcement_names_its_version_whether_it_is_on_and_its_mode() {
     assert!(!read.enabled);
     assert_eq!(read.mode, QuotaEnforcementMode::StopNewTopJobs);
 }
+
+#[test]
+fn the_quota_formats_have_their_own_version_and_read_a_missing_one_as_it() {
+    assert_eq!(QUOTA_WIRE_VERSION, 1);
+    let block: QuotaBlock =
+        serde_json::from_value(json!({ "blocked_until": "2026-12-03T07:00:00Z" })).unwrap();
+    assert_eq!(block.version, QUOTA_WIRE_VERSION);
+    let enforcement: QuotaEnforcement =
+        serde_json::from_value(json!({ "enabled": false, "mode": "STOP_NEW_JOBS" })).unwrap();
+    assert_eq!(enforcement.version, QUOTA_WIRE_VERSION);
+}

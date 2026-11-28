@@ -117,9 +117,15 @@ async fn a_queued_job(fixture: &Fixture, parent: Option<&Job>) -> Job {
         payload: None,
         call: None,
     };
-    let CreateOutcome::Queued(queued) = create_job(declaration, None, parent, None, &limits())
-        .expect("the declaration is accepted")
-    else {
+    let CreateOutcome::Queued(queued) = create_job(
+        declaration,
+        None,
+        parent,
+        None,
+        &limits(),
+        bc_jobs::domain::quota::RefusedPlaces::NONE,
+    )
+    .expect("the declaration is accepted") else {
         panic!("a fresh job id is queued, never already queued");
     };
     commit(fixture, vec![JobChange::new(job_id, None, queued.events)]).await;

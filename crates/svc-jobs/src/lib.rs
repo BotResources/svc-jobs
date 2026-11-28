@@ -122,11 +122,14 @@ async fn boot(
         dispatch_modes,
         claims: settings.claims,
         waiters: Arc::default(),
-        quota: app::quota::QuotaGate {
-            enforcement: settings.quota,
-            register: blocked_users
-                .clone()
-                .map(|blocked| Arc::new(blocked) as Arc<dyn QuotaRegister>),
+        quota: match blocked_users.clone() {
+            Some(blocked) => app::quota::QuotaGate::On {
+                mode: settings.quota.mode(),
+                register: Arc::new(blocked) as Arc<dyn QuotaRegister>,
+            },
+            None => app::quota::QuotaGate::Off {
+                mode: settings.quota.mode(),
+            },
         },
     });
     app::runner_type_catalog::reconcile(&jobs).await?;
@@ -142,9 +145,7 @@ async fn boot(
         &hub,
         pool,
     );
-    if settings.quota.cancels_running_work()
-        && let Some(blocked) = blocked_users
-    {
+    if let Some(blocked) = blocked_users {
         tasks::spawn_quota_watch(&supervisor, blocked, &jobs);
     }
 

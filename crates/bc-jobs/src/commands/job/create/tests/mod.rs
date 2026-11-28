@@ -11,6 +11,7 @@ mod guards;
 mod parenting;
 mod passport;
 mod priority;
+mod quota;
 mod repeat;
 mod skeleton;
 
@@ -51,7 +52,15 @@ fn queued(outcome: CreateOutcome) -> JobQueued {
 fn a_declared_job_is_queued_under_the_id_its_producer_minted() {
     let command = command();
     let id = command.id;
-    let outcome = create_job(command, None, None, None, &ServiceLimits::default()).unwrap();
+    let outcome = create_job(
+        command,
+        None,
+        None,
+        None,
+        &ServiceLimits::default(),
+        crate::domain::quota::RefusedPlaces::NONE,
+    )
+    .unwrap();
     let fact = queued(outcome);
     assert_eq!(fact.job_id, id);
     assert_eq!(fact.runner_type, runner_type());
@@ -67,7 +76,15 @@ fn the_queued_fact_carries_the_user_the_work_runs_for() {
         passport: Some(user_passport(&known)),
         ..command()
     };
-    let outcome = create_job(command, None, None, None, &ServiceLimits::default()).unwrap();
+    let outcome = create_job(
+        command,
+        None,
+        None,
+        None,
+        &ServiceLimits::default(),
+        crate::domain::quota::RefusedPlaces::NONE,
+    )
+    .unwrap();
     assert_eq!(queued(outcome).triggered_by, Some(known));
 }
 
@@ -81,6 +98,7 @@ fn an_identical_redelivery_of_a_creation_is_absorbed() {
         None,
         None,
         &ServiceLimits::default(),
+        crate::domain::quota::RefusedPlaces::NONE,
     )
     .unwrap();
     assert_eq!(outcome, CreateOutcome::AlreadyQueued);
@@ -100,6 +118,7 @@ fn reusing_a_known_id_with_different_input_is_rejected() {
         None,
         None,
         &ServiceLimits::default(),
+        crate::domain::quota::RefusedPlaces::NONE,
     );
     assert_eq!(
         result,
@@ -118,7 +137,15 @@ fn a_creation_carrying_a_source_reference_queues_the_job_for_that_source() {
         ..command()
     };
     // When: it is judged, with no other Job of that source in sight
-    let outcome = create_job(command, None, None, None, &ServiceLimits::default()).unwrap();
+    let outcome = create_job(
+        command,
+        None,
+        None,
+        None,
+        &ServiceLimits::default(),
+        crate::domain::quota::RefusedPlaces::NONE,
+    )
+    .unwrap();
     // Then: the Job is queued and carries its source reference; whether other
     // Jobs of that source are live is no input of the decision
     let fact = queued(outcome);
@@ -131,7 +158,14 @@ fn a_budget_above_the_service_ceiling_is_rejected() {
         max_attempts: Some(MaxAttempts::new(99).unwrap()),
         ..command()
     };
-    let result = create_job(command, None, None, None, &ServiceLimits::default());
+    let result = create_job(
+        command,
+        None,
+        None,
+        None,
+        &ServiceLimits::default(),
+        crate::domain::quota::RefusedPlaces::NONE,
+    );
     assert_eq!(
         result,
         Err(JobsError::MaxAttemptsAboveCeiling {
@@ -147,7 +181,15 @@ fn the_queued_fact_carries_the_runner_configuration_the_producer_declared() {
         config: Some(config()),
         ..command()
     };
-    let outcome = create_job(command, None, None, None, &ServiceLimits::default()).unwrap();
+    let outcome = create_job(
+        command,
+        None,
+        None,
+        None,
+        &ServiceLimits::default(),
+        crate::domain::quota::RefusedPlaces::NONE,
+    )
+    .unwrap();
     assert_eq!(queued(outcome).config, Some(config()));
 }
 
@@ -167,6 +209,7 @@ fn an_identical_redelivery_of_a_creation_carrying_a_configuration_is_absorbed() 
         None,
         None,
         &ServiceLimits::default(),
+        crate::domain::quota::RefusedPlaces::NONE,
     )
     .unwrap();
     assert_eq!(outcome, CreateOutcome::AlreadyQueued);
@@ -175,6 +218,14 @@ fn an_identical_redelivery_of_a_creation_carrying_a_configuration_is_absorbed() 
 #[test]
 fn a_root_job_is_owned_by_the_producer_that_declared_it() {
     let command = command();
-    let outcome = create_job(command, None, None, None, &ServiceLimits::default()).unwrap();
+    let outcome = create_job(
+        command,
+        None,
+        None,
+        None,
+        &ServiceLimits::default(),
+        crate::domain::quota::RefusedPlaces::NONE,
+    )
+    .unwrap();
     assert_eq!(queued(outcome).owner, JobOwner::Producer(producer()));
 }

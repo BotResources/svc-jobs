@@ -43,6 +43,21 @@ impl ServiceError {
     pub fn is_write_race(&self) -> bool {
         matches!(self, Self::Contended(Contention::WriteRace))
     }
+
+    /// Whether a later attempt of the same work may succeed: an unavailable
+    /// dependency or a lost race. A refusal of the domain, an unknown Job or a
+    /// bad setting stays the same however often it is tried.
+    pub fn is_transient(&self) -> bool {
+        match self {
+            Self::Infra(_) | Self::Contended(_) => true,
+            Self::MissingConfiguration { .. }
+            | Self::Configuration { .. }
+            | Self::Domain(_)
+            | Self::JobNotFound
+            | Self::RunnerTypeNotFound
+            | Self::RestartNotDue => false,
+        }
+    }
 }
 
 impl From<PortError> for ServiceError {

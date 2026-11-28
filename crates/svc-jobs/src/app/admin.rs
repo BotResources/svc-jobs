@@ -11,15 +11,15 @@ use bc_jobs::domain::job::Job;
 use bc_jobs::domain::job::parenting::ParentContext;
 use bc_jobs::domain::ownership::CancelRequester;
 use bc_jobs::domain::priority::PriorityBasis;
-use bc_jobs::domain::quota::TreePlace;
 use bc_jobs::domain::references::KnownUser;
 use bc_jobs::ports::fleet::FleetReader;
 use bc_jobs::ports::user::UserMaxPriorityReader;
 use br_core_events::{Actor, EventMetadata};
 use uuid::Uuid;
 
+use super::quota::gate as quota;
 use super::write::{JobChange, PriorityPremise};
-use super::{Jobs, quota, resolve};
+use super::{Jobs, resolve};
 use crate::error::ServiceError;
 
 pub fn administrator_metadata(actor: &KnownUser) -> EventMetadata {
@@ -127,20 +127,16 @@ async fn start_manual_retry(
         admitted_under,
         user_maximum.as_ref(),
     );
+    let quota = quota::refused_places(jobs, predecessor.triggered_by()).await?;
     let outcome = decide_manual_retry(
         predecessor,
         ParentContext::of(parent.as_ref()),
         command.clone(),
+        quota,
     )?;
     match outcome {
         ManualRetryOutcome::AlreadyStarted => Ok(()),
         ManualRetryOutcome::Started(plan) => {
-            quota::guard_admits(
-                jobs,
-                predecessor.triggered_by(),
-                TreePlace::of(predecessor.parent_job_id()),
-            )
-            .await?;
             let mut successor =
                 JobChange::new(command.successor_job_id, None, plan.successor.events)
                     .on_priority_premise(premise);

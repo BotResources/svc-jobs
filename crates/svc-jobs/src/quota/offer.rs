@@ -5,9 +5,8 @@
 use bc_jobs::domain::quota::{QuotaEnforcement, QuotaMode};
 use br_util_nats_fabric::{Fabric, KvKey, PublishedLanguagePublisher};
 use contract_jobs::quota::{
-    QUOTA_ENFORCEMENT_KEY, QuotaEnforcement as Published, QuotaEnforcementMode,
+    QUOTA_ENFORCEMENT_KEY, QUOTA_WIRE_VERSION, QuotaEnforcement as Published, QuotaEnforcementMode,
 };
-use contract_jobs::runner::WIRE_VERSION;
 
 use crate::error::ServiceError;
 
@@ -21,7 +20,7 @@ pub async fn publish(fabric: &Fabric, enforcement: QuotaEnforcement) -> Result<(
 
 pub fn entry(enforcement: QuotaEnforcement) -> Published {
     Published {
-        version: WIRE_VERSION,
+        version: QUOTA_WIRE_VERSION,
         enabled: enforcement.is_enabled(),
         mode: match enforcement.mode() {
             QuotaMode::StopNewTopJobs => QuotaEnforcementMode::StopNewTopJobs,

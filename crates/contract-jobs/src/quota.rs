@@ -2,7 +2,9 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::runner::WIRE_VERSION;
+/// The payload schema version of the blocked user entry and of the quota
+/// enforcement entry. Their own constant: it moves only with their formats.
+pub const QUOTA_WIRE_VERSION: u8 = 1;
 
 pub const QUOTA_BLOCKED_BUCKET: &str = "JOBS_QUOTA_BLOCKED";
 pub const QUOTA_ENFORCEMENT_KEY: &str = "jobs.quota_enforcement";
@@ -12,7 +14,7 @@ pub const QUOTA_MODE_STOP_NEW_JOBS: &str = "STOP_NEW_JOBS";
 pub const QUOTA_MODE_STOP_AND_CANCEL: &str = "STOP_AND_CANCEL";
 
 fn wire_version() -> u8 {
-    WIRE_VERSION
+    QUOTA_WIRE_VERSION
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

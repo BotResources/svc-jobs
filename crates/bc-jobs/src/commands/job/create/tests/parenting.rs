@@ -17,6 +17,7 @@ fn a_child_job_is_owned_by_the_runner_of_its_parent() {
         Some(&parent),
         None,
         &ServiceLimits::default(),
+        crate::domain::quota::RefusedPlaces::NONE,
     )
     .unwrap();
     // Then: the child records its parent, whose runner becomes its owner
@@ -48,6 +49,7 @@ fn a_child_of_a_terminal_parent_is_rejected() {
         Some(&parent),
         None,
         &ServiceLimits::default(),
+        crate::domain::quota::RefusedPlaces::NONE,
     );
     // Then: no work is spawned beneath finished work
     assert_eq!(
@@ -67,7 +69,14 @@ fn a_child_naming_an_unknown_parent_is_rejected() {
         ..command()
     };
     // When: it is judged with no parent loaded
-    let result = create_job(command, None, None, None, &ServiceLimits::default());
+    let result = create_job(
+        command,
+        None,
+        None,
+        None,
+        &ServiceLimits::default(),
+        crate::domain::quota::RefusedPlaces::NONE,
+    );
     // Then: the producer gets a definite rejection rather than an orphan
     assert_eq!(
         result,
@@ -87,7 +96,14 @@ fn a_job_declaring_itself_as_its_own_parent_is_rejected() {
         ..command()
     };
     // When: it is judged
-    let result = create_job(command, None, None, None, &ServiceLimits::default());
+    let result = create_job(
+        command,
+        None,
+        None,
+        None,
+        &ServiceLimits::default(),
+        crate::domain::quota::RefusedPlaces::NONE,
+    );
     // Then: the cycle is refused
     assert_eq!(
         result,

@@ -30,7 +30,13 @@ contract-jobs 0.8.0 is removed or renamed.
   cause outside the set keeps the entry readable as an unknown word.
 - `event_v2::REASON_QUOTA_EXHAUSTED` (`quota_exhausted`): the reason code of a
   `creation_rejected` (version 2 payload unchanged) and of a refused manual retry.
-- Breaking for struct literals of `runner::CancelRun`: they need the `cause` field.
+- `quota::QUOTA_WIRE_VERSION` (`1`): the payload schema version of the blocked
+  user entry and of the quota enforcement entry, their own constant; a missing
+  `version` reads as it.
+- `runner::CancelRun::new(run_id)` and `runner::CancelRun::with_cause(run_id,
+  cause)`: the cancel entry of version 1, without and with a cause.
+- Breaking for struct literals of `runner::CancelRun`: they need the `cause` field
+  (or use the constructors).
 - `event::REASON_DUPLICATE_ACTIVE_ENTITY` is documented as no longer emitted:
   since svc-jobs 0.8.0 a source reference may carry any number of live Jobs.
   The constant and its value are unchanged, so no consumer has to change.

@@ -12,10 +12,9 @@ pub async fn request_stop(
     run_id: RunId,
     cause: Option<StopCause>,
 ) -> Result<(), PortError> {
-    let entry = wire::CancelRun {
-        version: wire::WIRE_VERSION,
-        run_id: run_id.as_uuid(),
-        cause: cause.map(|cause| wire_cause(cause).into()),
+    let entry = match cause {
+        None => wire::CancelRun::new(run_id.as_uuid()),
+        Some(cause) => wire::CancelRun::with_cause(run_id.as_uuid(), wire_cause(cause)),
     };
     let bytes = serde_json::to_vec(&entry).map_err(transport_error)?;
     channels

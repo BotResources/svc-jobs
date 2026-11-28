@@ -149,11 +149,11 @@ impl CancelRequester {
         }
     }
 
+    /// A quota cancel is not among them: reaching a Job that has just ended,
+    /// it is refused `job_already_terminal`, so that it never removes the
+    /// directory of work that ended on its own.
     pub fn may_cancel_a_terminal_job(&self) -> bool {
-        matches!(
-            self,
-            Self::Caller { .. } | Self::Cascade { .. } | Self::Quota
-        )
+        matches!(self, Self::Caller { .. } | Self::Cascade { .. })
     }
 
     /// Why the Runs this cancel reaches are asked to stop, when the runner must

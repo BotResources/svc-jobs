@@ -3,12 +3,12 @@ use bc_jobs::commands::job::restart::{RestartJob, refusal_ends_the_wake, restart
 use bc_jobs::domain::ids::{JobId, KnownUserId, RunId};
 use bc_jobs::domain::job::parenting::ParentContext;
 use bc_jobs::domain::priority::PriorityBasis;
-use bc_jobs::domain::quota::TreePlace;
 use bc_jobs::ports::restart::RestartWakes;
 use bc_jobs::ports::user::UserMaxPriorityReader;
 
+use super::quota::gate as quota;
 use super::write::{JobChange, PriorityPremise};
-use super::{Jobs, quota, service_metadata};
+use super::{Jobs, service_metadata};
 use crate::error::ServiceError;
 
 pub async fn process_wakes(jobs: &Jobs) -> Result<(), ServiceError> {
@@ -49,16 +49,11 @@ async fn restart_run(jobs: &Jobs, origin_run_id: RunId) -> Result<(), ServiceErr
             |user| user.applicable(&jobs.limits),
         ),
     };
-    let result = match restart_job(&origin, ParentContext::of(parent.as_ref()), command) {
+    let quota = quota::refused_places(jobs, origin.triggered_by()).await?;
+    let result = match restart_job(&origin, ParentContext::of(parent.as_ref()), command, quota) {
         Ok(result) => result,
         Err(refusal) => return refused(jobs, origin_run_id, &refusal).await,
     };
-    if let Err(refusal) = quota::refused_places(jobs, origin.triggered_by())
-        .await?
-        .guard_admits(TreePlace::of(origin.parent_job_id()))
-    {
-        return refused(jobs, origin_run_id, &refusal).await;
-    }
     let admitted_under = origin.parent_job_id().and(parent.as_ref());
     let premise = PriorityPremise::of(
         PriorityBasis::of(admitted_under, user_maximum.as_ref(), &jobs.limits),

@@ -1,12 +1,9 @@
 use async_trait::async_trait;
 use bc_jobs::domain::ids::ItemId;
 use bc_jobs::domain::mail::content::{MailContent, SendAdmission};
-use bc_jobs::domain::mail::delivery::{
-    AddressStanding, Deliveries, Recipient, RecipientKind, decide_deliveries,
-};
+use bc_jobs::domain::mail::delivery::{Deliveries, RecipientKind, decide_deliveries};
 use bc_jobs::domain::mail::inbox::ItemKind;
 use bc_jobs::domain::mail::refusal::MailRefusal;
-use bc_jobs::domain::quota::RefusedPlaces;
 use bc_jobs::domain::runner::refusal::RunnerRefusal;
 use bc_jobs::ports::PortError;
 use bc_jobs::ports::mail::{MailSender, Minting, RefusedMail, SendMail, Sent};
@@ -58,8 +55,8 @@ impl MailSender for PgStore {
         if let Err(refusal) = guard_attachments(&mut tx, &content).await? {
             return Ok(Err(refusal.into()));
         }
-        let recipients = under_quota(recipients_of(&mut tx, &content).await?, quota);
-        let Deliveries(plan) = match decide_deliveries(context.initial_job_id, &recipients) {
+        let recipients = recipients_of(&mut tx, &content).await?;
+        let Deliveries(plan) = match decide_deliveries(context.initial_job_id, &recipients, quota) {
             Ok(plan) => plan,
             Err(refusal) => return Ok(Err(refusal.into())),
         };
@@ -132,13 +129,4 @@ impl MailSender for PgStore {
     ) -> Result<(), PortError> {
         note_refusal(self, request, minting).await
     }
-}
-
-fn under_quota(mut recipients: Vec<Recipient>, quota: RefusedPlaces) -> Vec<Recipient> {
-    for recipient in &mut recipients {
-        if let AddressStanding::Held(held) = &mut recipient.standing {
-            held.obstacles.quota = quota;
-        }
-    }
-    recipients
 }

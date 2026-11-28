@@ -49,8 +49,11 @@ must be declared before the pod starts, or svc-jobs does not start; the quota
 service of the deployment writes it (key = user id, value
 {"version":1,"blocked_until":"<RFC3339>"}) and svc-jobs only reads and watches it,
 so its credentials need read and watch rights on it. Off, the bucket is never
-bound and need not exist. svc-jobs writes jobs.quota_enforcement to
-PUBLISHED_LANGUAGE at start.
+bound and need not exist.
+Whatever the setting, svc-jobs writes jobs.quota_enforcement to PUBLISHED_LANGUAGE
+at boot ("enabled": false when off), and the boot depends on that write: its NATS
+credentials need the same write right on that key as on jobs.runner_type.*, or the
+pod does not start.
 
 The chart does NOT create Secrets. Provision them via your secret-management
 tool (ExternalSecrets, Sealed Secrets, kubectl, etc.).

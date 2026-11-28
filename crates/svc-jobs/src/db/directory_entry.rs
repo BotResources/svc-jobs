@@ -1,8 +1,8 @@
 use bc_jobs::domain::directory::AgentState;
 use bc_jobs::domain::directory::listing::{DirectoryEntry, RestartObstacles};
-use bc_jobs::domain::ids::{AgentId, RunId};
+use bc_jobs::domain::ids::{AgentId, JobId, RunId};
 use bc_jobs::domain::keys::RunnerTypeKey;
-use bc_jobs::domain::quota::{RefusedPlaces, TreePlace};
+use bc_jobs::domain::quota::TreePlace;
 use bc_jobs::ports::PortError;
 use sqlx::Row;
 
@@ -26,7 +26,7 @@ pub fn entry_columns() -> String {
          d.has_inbox, d.declares_restart, {HOLDS_SAVED_STATE} AS holds_saved_state, \
          coalesce(reg.lifecycle = 'RETIRED', false) AS retired, \
          {PARENT_TERMINAL} AS parent_terminal, {RESTART_JOB_LIVE} AS restart_job_live, \
-         (j.parent_job_id IS NULL) AS origin_is_top"
+         j.parent_job_id::uuid AS origin_parent_job_id"
     )
 }
 
@@ -52,12 +52,11 @@ pub fn entry_of(
         runner_type_retired: row.get("retired"),
         parent_job_terminal: row.get("parent_terminal"),
         restart_job_live: row.get("restart_job_live"),
-        quota: RefusedPlaces::NONE,
-        place: if row.get("origin_is_top") {
-            TreePlace::Top
-        } else {
-            TreePlace::Child
-        },
+        place: TreePlace::of(
+            row.get::<Option<uuid::Uuid>, _>("origin_parent_job_id")
+                .map(JobId::new)
+                .transpose()?,
+        ),
     };
     Ok((entry, obstacles))
 }

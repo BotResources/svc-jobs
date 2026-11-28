@@ -62,3 +62,24 @@ fn a_cause_outside_the_set_keeps_the_entry_readable_and_is_never_read_as_quota()
     assert_eq!(read.cause, Some(Reason::Unknown("OPERATOR".to_owned())));
     assert_eq!(read.cause.unwrap().known(), None);
 }
+
+#[test]
+fn the_constructors_build_the_entries_written_field_by_field() {
+    let run_id = Uuid::now_v7();
+    assert_eq!(
+        CancelRun::new(run_id),
+        CancelRun {
+            version: WIRE_VERSION,
+            run_id,
+            cause: None,
+        }
+    );
+    assert_eq!(
+        CancelRun::with_cause(run_id, CancelCause::QuotaExhausted),
+        CancelRun {
+            version: WIRE_VERSION,
+            run_id,
+            cause: Some(CancelCause::QuotaExhausted.into()),
+        }
+    );
+}

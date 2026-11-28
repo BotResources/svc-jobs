@@ -205,7 +205,10 @@ async fn an_expired_or_unreadable_entry_blocks_nobody() {
     );
     // Then: once the instant has passed, the entry still present, W's next Job is accepted
     tokio::time::sleep_until(tokio::time::Instant::now() + std::time::Duration::from_secs(3)).await;
-    assert!(quota::bucket_exists(fixture.nats()).await);
+    assert!(
+        quota::entry_of(fixture.nats(), w).await.is_some(),
+        "W's entry is still in the bucket"
+    );
     let accepted = JobDeclaration::new(&runner_type).triggered_by_user(w);
     producer.declare(&accepted).await;
     events
@@ -239,6 +242,8 @@ async fn a_job_that_runs_for_no_user_is_never_refused_by_quota() {
     for _ in 0..3 {
         quota::block(fixture.nats(), Uuid::now_v7()).await;
     }
+    // Given: and an entry under the nil UUID, a key that names no user Jobs knows
+    quota::block(fixture.nats(), Uuid::nil()).await;
     let mut service = quota::served(&fixture, "service-work").await;
     let mut below = quota::served(&fixture, "service-work-child").await;
 
@@ -286,5 +291,12 @@ async fn a_job_that_runs_for_no_user_is_never_refused_by_quota() {
         );
         assert_eq!(events.count_of(wire::FACT_CREATION_REJECTED, id), 0);
     }
+    // Then: the nil UUID entry blocked nobody, and is named in the logs as such
+    quota::eventually(LONG, "a warning names the key of the nil UUID", || async {
+        let logs = fixture.logs();
+        logs.contains("a blocked users key that names no user blocks nobody")
+            && logs.contains(&quota::key_of(Uuid::nil()))
+    })
+    .await;
     fixture.shutdown().await;
 }

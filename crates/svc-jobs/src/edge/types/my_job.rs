@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use async_graphql::{Context, Object, Result};
 use bc_jobs::domain::job::Job;
+use bc_jobs::domain::quota::RefusedPlaces;
 use br_util_graphql::Affordance;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
@@ -18,6 +19,7 @@ use crate::edge::state::principal;
 pub struct GqlMyJobView {
     pub job: Arc<Job>,
     pub parent: Option<Arc<Job>>,
+    pub quota: RefusedPlaces,
 }
 
 #[Object(name = "JobsMyJobView")]
@@ -31,7 +33,12 @@ impl GqlMyJobView {
     /// `cancel` as the caller may use it; the administrators' gestures show as
     /// not allowed.
     async fn affordances(&self, ctx: &Context<'_>) -> Result<Vec<Affordance>> {
-        project::affordances_of(&self.job, self.parent.as_deref(), &principal(ctx)?)
+        project::affordances_of(
+            &self.job,
+            self.parent.as_deref(),
+            self.quota,
+            &principal(ctx)?,
+        )
     }
 }
 

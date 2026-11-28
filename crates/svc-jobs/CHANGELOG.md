@@ -32,9 +32,13 @@ quota enforcement. Built on contract-jobs 0.9.0 and bc-jobs 0.13.0.
     refused; a child Job is accepted; the Jobs that exist go on, their retries
     included.
   - `STOP_NEW_JOBS`: a child Job is refused too.
-  - `STOP_AND_CANCEL`: as `STOP_NEW_JOBS`, and every pod watches the bucket:
-    each entry that blocks a user, at start or when it is written, cancels
-    every non-terminal Job of that user, as an administrator's cancel does.
+  - `STOP_AND_CANCEL`: as `STOP_NEW_JOBS`, and each entry that blocks a user,
+    at start or when it is written, cancels every non-terminal Job of that
+    user, as an administrator's cancel does. A Job queued for that user after
+    the cancel listed their Jobs — its creation read the entry a moment before
+    it was written — is cancelled once its creation commits. A quota cancel
+    that reaches a Job that has just ended leaves it, and its agents, as they
+    are.
 - A refused creation is a `creation_rejected` (version 2 payload unchanged)
   with the reason code `quota_exhausted` and `params.blockedUntil`; a refused
   runner call also leaves its refusal notice. A restart Job and a manual-retry
@@ -42,6 +46,15 @@ quota enforcement. Built on contract-jobs 0.9.0 and bc-jobs 0.13.0.
   wake a refused restart is delivered unread and the reply names the address
   under `restartRefused` with the reason `quota_exhausted`; a refused manual
   retry is refused `INVALID_STATE` / `quota_exhausted`.
+- With quota on, every pod watches the bucket, in every mode.
+- The affordances say what quota refuses, from the same decision as the
+  commands: `manual_retry` of a FAILED Job is blocked `quota_exhausted`
+  (`params.blockedUntil`) where the retry would be refused, in the Job views,
+  the lists and their subscriptions; `restartableNow` of a listed agent
+  (`list_agents` and the Tree directory) is `false` where its restart would be
+  refused. When an entry is written or deleted, and when the instant it names
+  passes, the views of the user's retryable FAILED Jobs receive a
+  `JobAffordancesChanged`.
 - The cancel entry of a Run that a quota cancel reaches, the cascade below it
   included, carries `"cause": "QUOTA_EXHAUSTED"`; every other cancel entry is
   written as before, with no cause.
@@ -53,7 +66,16 @@ quota enforcement. Built on contract-jobs 0.9.0 and bc-jobs 0.13.0.
 ### Rollout
 
 - No migration.
-- Quota off (the default), nothing changes, and the bucket need not exist.
+- Quota off (the default), nothing is refused nor cancelled, and the bucket
+  is never bound and need not exist. One thing is new even then: at boot,
+  svc-jobs writes `jobs.quota_enforcement` (`"enabled": false`) to
+  `PUBLISHED_LANGUAGE`, and the boot depends on that write — a pod whose NATS
+  credentials cannot write that key does not start. The credentials that
+  already write `jobs.runner_type.*` and `jobs.dispatch_mode.*` there need the
+  same right on `jobs.quota_enforcement`.
+- A failure while watching the bucket ends the watch: the supervisor starts it
+  again after its backoff (the pod is not ready meanwhile), and its replay
+  runs every sweep again.
 - To turn quota on, declare the KV bucket `JOBS_QUOTA_BLOCKED` before the pods
   start (a nack `KeyValue` resource like `JOBS_CANCEL`; a history of 1 and a
   TTL a little over a week as a backstop are enough), let the quota service

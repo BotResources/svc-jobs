@@ -19,19 +19,35 @@ headings are plain `## x.y.z` (the `0.0.0-dev` placeholder maps to
   `QuotaEnforcement::refused_places`; `RefusedPlaces::guard_admits` refuses
   with `JobsError::QuotaExhausted { blocked_until }` (`quota_exhausted`), and
   `QuotaEnforcement::cancels_work_of` says when an entry cancels a user's work.
-- `domain::quota::StopCause` and `QUOTA_CANCEL_REASON`: the stop request of a
-  Run that a quota cancel reaches records the reason `quota_exhausted`, which
-  is the cause `QuotaExhausted`.
+- `RefusalsByUser`: the quota of each user a view reads, with
+  `users_to_read` (the users of the FAILED Jobs shown: only their manual retry
+  weighs quota) and `for_job`.
+- `domain::quota::StopCause` (`QuotaExhausted`, written `QUOTA_EXHAUSTED`) and
+  `QUOTA_CANCEL_REASON`: the stop request of a Run that a quota cancel reaches
+  records the reason `quota_exhausted` and carries the cause.
+- `RunCancellationRequested` gains `cause: Option<StopCause>`, absent from every
+  other stop request and read as absent from those stored before.
 - `CancelRequester::Quota`, `CancelRequester::stop_cause` and
-  `CancelRequester::cascading_from`.
+  `CancelRequester::cascading_from`. A quota cancel is not one that may reach a
+  terminal Job: it is refused `job_already_terminal` and changes nothing.
 - `ports::quota::QuotaRegister`: the blocked users bucket, read for one user.
-- `RestartObstacles` gains `quota` and `place`; `RestartStanding::QuotaExhausted`;
+- `RestartObstacles` gains `place`; `RestartStanding::QuotaExhausted`;
+  `DirectoryEntry::restart_standing_under(obstacles, quota)`;
   `RefusedRestart` gains `reason: RestartRefusal` (`TypeRetired`,
   `QuotaExhausted`, the latter with the code `quota_exhausted`).
 - `SendMail` gains `quota: RefusedPlaces`.
+- `policies::affordances::quota_affordances_changed`: the FAILED Jobs whose
+  manual retry quota alone may open or close.
 
 ### Changed
 
+- The decisions that create a Job, or show that gesture, take the quota fact
+  as an input, weighed by the one decision: `create_job(.., quota)` (first after
+  the repeat), `restart_job(.., quota)` (after the parent),
+  `manual_retry(.., quota)`, `Job::guard_manual_retry`, `Job::can_manual_retry`
+  and `Job::affordances` (last), `DirectoryEntry::restartable_now(obstacles,
+  quota)` and `decide_deliveries(.., quota)`. `restart_standing` stays the
+  standing of the stored facts, on which a restart wake is decided.
 - `CancelRequester::Cascade` gains `cause: Option<StopCause>`.
 - `RunnerTransport::request_stop` takes an `Option<StopCause>` instead of the
   reason code.

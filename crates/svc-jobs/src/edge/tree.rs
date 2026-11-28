@@ -41,6 +41,11 @@ impl JobTree {
             .collect()
     }
 
+    /// Every Job below the root.
+    pub fn jobs(&self) -> impl Iterator<Item = &Job> {
+        self.children.values().flatten().map(Arc::as_ref)
+    }
+
     pub fn children_of(&self, job_id: JobId) -> &[Arc<Job>] {
         self.children
             .get(&job_id.as_uuid())

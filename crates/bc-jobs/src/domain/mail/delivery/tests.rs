@@ -46,7 +46,6 @@ const CLEAR: RestartObstacles = RestartObstacles {
     runner_type_retired: false,
     parent_job_terminal: false,
     restart_job_live: false,
-    quota: RefusedPlaces::NONE,
     place: TreePlace::Top,
 };
 
@@ -72,7 +71,7 @@ fn a_running_agent_of_the_tree_receives_the_mail_and_its_live_run_is_rung() {
         RecipientKind::Direct,
         held(tree, AgentState::Running, false, CLEAR),
     );
-    let Deliveries(plan) = decide_deliveries(tree, &[recipient]).unwrap();
+    let Deliveries(plan) = decide_deliveries(tree, &[recipient], RefusedPlaces::NONE).unwrap();
     assert!(plan[0].rings_live_run);
     assert_eq!(plan[0].refused_restart, None);
 }
@@ -90,7 +89,11 @@ fn one_bad_recipient_refuses_the_whole_mail_and_names_every_bad_address() {
     );
     let unknown = to(RecipientKind::Cc, AddressStanding::Unknown);
     let removed = to(RecipientKind::Direct, AddressStanding::Removed);
-    let result = decide_deliveries(tree, &[good, other_tree, unknown, removed]);
+    let result = decide_deliveries(
+        tree,
+        &[good, other_tree, unknown, removed],
+        RefusedPlaces::NONE,
+    );
     assert_eq!(
         reasons(result),
         vec![
@@ -107,7 +110,7 @@ fn a_finished_agent_that_cannot_restart_refuses_a_direct_and_a_cc_recipient_alik
     for kind in [RecipientKind::Direct, RecipientKind::Cc] {
         let recipient = to(kind, held(tree, AgentState::Finished, false, CLEAR));
         assert_eq!(
-            reasons(decide_deliveries(tree, &[recipient])),
+            reasons(decide_deliveries(tree, &[recipient], RefusedPlaces::NONE)),
             vec![BadAddressReason::RecipientCannotRestart]
         );
     }
@@ -126,7 +129,7 @@ fn a_finished_agent_under_a_terminal_parent_refuses_even_when_its_type_is_retire
         held(tree, AgentState::Finished, true, both),
     );
     assert_eq!(
-        reasons(decide_deliveries(tree, &[recipient])),
+        reasons(decide_deliveries(tree, &[recipient], RefusedPlaces::NONE)),
         vec![BadAddressReason::RecipientCannotRestart]
     );
 }
@@ -140,7 +143,7 @@ fn a_live_restart_job_accepts_a_mail_or_a_cc_notice_rings_its_run_and_starts_no_
     };
     for kind in [RecipientKind::Direct, RecipientKind::Cc] {
         let recipient = to(kind, held(tree, AgentState::Finished, true, in_flight));
-        let Deliveries(plan) = decide_deliveries(tree, &[recipient]).unwrap();
+        let Deliveries(plan) = decide_deliveries(tree, &[recipient], RefusedPlaces::NONE).unwrap();
         assert!(
             plan[0].rings_live_run,
             "a {kind:?} recipient whose restart Job is live rings the restart Run"
@@ -166,7 +169,7 @@ fn a_retired_type_delivers_the_mail_unread_and_names_the_refused_restart_for_a_d
         held(tree, AgentState::Finished, true, retired),
     );
     let direct_address = direct.address;
-    let Deliveries(plan) = decide_deliveries(tree, &[direct, cc]).unwrap();
+    let Deliveries(plan) = decide_deliveries(tree, &[direct, cc], RefusedPlaces::NONE).unwrap();
     assert!(!plan[0].rings_live_run);
     assert_eq!(
         plan[0].refused_restart,
@@ -185,7 +188,7 @@ fn a_finished_restartable_agent_with_no_obstacle_receives_the_mail_unread() {
         RecipientKind::Direct,
         held(tree, AgentState::Finished, true, CLEAR),
     );
-    let Deliveries(plan) = decide_deliveries(tree, &[recipient]).unwrap();
+    let Deliveries(plan) = decide_deliveries(tree, &[recipient], RefusedPlaces::NONE).unwrap();
     assert!(!plan[0].rings_live_run);
     assert!(plan[0].starts_restart);
     assert_eq!(plan[0].refused_restart, None);
@@ -198,7 +201,7 @@ fn a_cc_notice_never_starts_a_restart() {
         RecipientKind::Cc,
         held(tree, AgentState::Finished, true, CLEAR),
     );
-    let Deliveries(plan) = decide_deliveries(tree, &[recipient]).unwrap();
+    let Deliveries(plan) = decide_deliveries(tree, &[recipient], RefusedPlaces::NONE).unwrap();
     assert!(!plan[0].starts_restart);
 }
 
@@ -223,7 +226,6 @@ mod quota {
         let tree = job_id();
         let obstacles = RestartObstacles {
             runner_type_retired: retired,
-            quota: blocked(mode),
             place,
             ..CLEAR
         };
@@ -231,7 +233,7 @@ mod quota {
             RecipientKind::Direct,
             held(tree, AgentState::Finished, true, obstacles),
         );
-        let Deliveries(plan) = decide_deliveries(tree, &[direct]).unwrap();
+        let Deliveries(plan) = decide_deliveries(tree, &[direct], blocked(mode)).unwrap();
         plan[0]
     }
 

@@ -49,7 +49,6 @@ use bc_jobs::domain::actions::fleet::RetirementWindow;
 use bc_jobs::domain::ids::JobId;
 use bc_jobs::domain::job::Job;
 use bc_jobs::domain::policy::{RetryPolicy, ServiceLimits};
-use bc_jobs::domain::quota::StopCause;
 use bc_jobs::event::job::JobEvent;
 use bc_jobs::ports::environment::{Clock, IdFactory, JitterSource};
 use bc_jobs::ports::fleet::{DispatchModeOfferWriter, RunnerTypeCatalogWriter};
@@ -128,10 +127,11 @@ impl Jobs {
         .await?;
         let triggers = auto_finish::Triggers::of(&effects);
         let mut ended = Vec::new();
-        for (job_id, events) in effects {
-            self.after_commit(job_id, &events).await?;
-            ended.extend(run_end::ended_runs(job_id, &events));
+        for (job_id, events) in &effects {
+            self.after_commit(*job_id, events).await?;
+            ended.extend(run_end::ended_runs(*job_id, events));
         }
+        Box::pin(quota::cancel_blocked::cancel_new_work(self, &effects)).await;
         for run in &ended {
             Box::pin(run_end::cancel_jobs_requested_by(self, run, metadata)).await?;
         }
@@ -189,9 +189,7 @@ impl Jobs {
                     Err(error) => Err(bc_jobs::ports::PortError::StoredStateRejected(error)),
                 },
                 JobEvent::RunCancellationRequested(fact) => {
-                    self.transport
-                        .request_stop(fact.run_id, StopCause::of_reason(&fact.reason_code))
-                        .await
+                    self.transport.request_stop(fact.run_id, fact.cause).await
                 }
                 JobEvent::RunCancelled(fact) => {
                     match job

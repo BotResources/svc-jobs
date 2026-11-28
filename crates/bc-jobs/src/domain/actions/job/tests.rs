@@ -39,9 +39,12 @@ fn a_live_job_may_be_cancelled_but_neither_retried_nor_deleted() {
         .build();
     assert_eq!(job.can_cancel(&super_user()), Availability::Available);
     assert_eq!(
-        job.can_manual_retry(ParentContext::Root)
-            .unwrap()
-            .reason_code(),
+        job.can_manual_retry(
+            ParentContext::Root,
+            crate::domain::quota::RefusedPlaces::NONE
+        )
+        .unwrap()
+        .reason_code(),
         Some("job_not_failed")
     );
     assert_eq!(job.can_delete().reason_code(), Some("job_not_terminal"));
@@ -51,7 +54,11 @@ fn a_live_job_may_be_cancelled_but_neither_retried_nor_deleted() {
 fn a_failed_job_may_be_retried_and_deleted_but_no_longer_cancelled() {
     let job = failed_job().build();
     assert_eq!(
-        job.can_manual_retry(ParentContext::Root).unwrap(),
+        job.can_manual_retry(
+            ParentContext::Root,
+            crate::domain::quota::RefusedPlaces::NONE
+        )
+        .unwrap(),
         Availability::Available
     );
     assert_eq!(job.can_delete(), Availability::Available);
@@ -65,17 +72,30 @@ fn a_failed_job_may_be_retried_and_deleted_but_no_longer_cancelled() {
 fn a_failed_job_of_a_scrubbed_tree_is_refused_a_retry_with_the_scrub_reason() {
     let job = failed_job().in_a_scrubbed_tree(ts(900)).build();
     assert_eq!(
-        job.can_manual_retry(ParentContext::Root).unwrap(),
+        job.can_manual_retry(
+            ParentContext::Root,
+            crate::domain::quota::RefusedPlaces::NONE
+        )
+        .unwrap(),
         Availability::Blocked {
             reason_code: "tree_scrubbed".to_owned(),
             params: json!({})
         }
     );
     assert_eq!(
-        job.guard_manual_retry(ParentContext::Root),
+        job.guard_manual_retry(
+            ParentContext::Root,
+            crate::domain::quota::RefusedPlaces::NONE
+        ),
         Err(JobsError::TreeScrubbed)
     );
-    let listed = job.affordances(ParentContext::Root, &super_user()).unwrap();
+    let listed = job
+        .affordances(
+            ParentContext::Root,
+            crate::domain::quota::RefusedPlaces::NONE,
+            &super_user(),
+        )
+        .unwrap();
     let retry = listed
         .iter()
         .find(|affordance| affordance.action() == MANUAL_RETRY)
@@ -89,7 +109,11 @@ fn a_failed_job_already_retried_may_not_be_retried_again() {
     let successor = job_id();
     let job = failed_job().manually_retried_by(successor, false).build();
     assert_eq!(
-        job.can_manual_retry(ParentContext::Root).unwrap(),
+        job.can_manual_retry(
+            ParentContext::Root,
+            crate::domain::quota::RefusedPlaces::NONE
+        )
+        .unwrap(),
         Availability::Blocked {
             reason_code: "manual_retry_already_started".to_owned(),
             params: json!({ "successorJobId": successor.as_uuid() })
@@ -105,7 +129,10 @@ fn a_failed_child_may_be_retried_while_the_parent_that_owns_it_still_runs() {
     let child = failed_job().with_parent(parent.id()).build();
     assert_eq!(
         child
-            .can_manual_retry(ParentContext::Loaded(&parent))
+            .can_manual_retry(
+                ParentContext::Loaded(&parent),
+                crate::domain::quota::RefusedPlaces::NONE
+            )
             .unwrap(),
         Availability::Available
     );
@@ -114,7 +141,11 @@ fn a_failed_child_may_be_retried_while_the_parent_that_owns_it_still_runs() {
 #[test]
 fn a_childs_affordances_are_never_computed_without_its_parent() {
     let child = failed_job().with_parent(job_id()).build();
-    let result = child.affordances(ParentContext::Root, &super_user());
+    let result = child.affordances(
+        ParentContext::Root,
+        crate::domain::quota::RefusedPlaces::NONE,
+        &super_user(),
+    );
     assert_eq!(
         result.err(),
         Some(JobsError::CorruptState {
@@ -128,10 +159,16 @@ fn a_failed_child_is_never_retried_under_a_parent_that_has_finished() {
     let parent = failed_job().build();
     let child = failed_job().with_parent(parent.id()).build();
     let verdict = child
-        .can_manual_retry(ParentContext::Loaded(&parent))
+        .can_manual_retry(
+            ParentContext::Loaded(&parent),
+            crate::domain::quota::RefusedPlaces::NONE,
+        )
         .unwrap();
     assert_eq!(
-        child.guard_manual_retry(ParentContext::Loaded(&parent)),
+        child.guard_manual_retry(
+            ParentContext::Loaded(&parent),
+            crate::domain::quota::RefusedPlaces::NONE
+        ),
         Err(JobsError::ParentJobTerminal {
             parent_job_id: parent.id().as_uuid()
         })
@@ -161,7 +198,13 @@ fn deletion_opens_once_the_manual_retry_successor_is_terminal() {
 #[test]
 fn a_deleted_job_offers_no_action_at_all() {
     let job = failed_job().deleted(ts(90)).build();
-    let affordances = job.affordances(ParentContext::Root, &super_user()).unwrap();
+    let affordances = job
+        .affordances(
+            ParentContext::Root,
+            crate::domain::quota::RefusedPlaces::NONE,
+            &super_user(),
+        )
+        .unwrap();
     assert_eq!(
         affordances
             .iter()
@@ -180,7 +223,11 @@ fn a_deleted_job_offers_no_action_at_all() {
 fn the_affordance_surface_names_every_administrator_action() {
     let job = JobBuilder::new().build();
     let actions: Vec<&str> = job
-        .affordances(ParentContext::Root, &super_user())
+        .affordances(
+            ParentContext::Root,
+            crate::domain::quota::RefusedPlaces::NONE,
+            &super_user(),
+        )
         .unwrap()
         .iter()
         .map(|entry| entry.action())
@@ -255,7 +302,11 @@ fn the_user_a_live_job_runs_for_may_cancel_it_and_nothing_else() {
     let alice = uuid::Uuid::now_v7();
     let job = JobBuilder::new().with_triggered_by(runs_for(alice)).build();
     let listed = job
-        .affordances(ParentContext::Root, &member().acting_as(alice))
+        .affordances(
+            ParentContext::Root,
+            crate::domain::quota::RefusedPlaces::NONE,
+            &member().acting_as(alice),
+        )
         .unwrap();
     let verdicts: Vec<(&str, Option<&str>)> = listed
         .iter()

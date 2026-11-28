@@ -4,7 +4,7 @@ use bc_jobs::domain::directory::caller_address;
 use bc_jobs::domain::ids::{KnownUserId, RunId};
 use bc_jobs::domain::ownership::ActorRef;
 use bc_jobs::domain::priority::PriorityBasis;
-use bc_jobs::domain::quota::TreePlace;
+use bc_jobs::domain::quota::RefusedPlaces;
 use bc_jobs::domain::requester::Requester;
 use bc_jobs::ports::fleet::FleetReader;
 use bc_jobs::ports::job::JobReader;
@@ -21,8 +21,9 @@ pub use refusal::reject_malformed;
 use refusal::{caller_of, reject};
 use repeat::queued_again;
 
+use super::quota::gate as quota;
 use super::write::{CallerAddressPremise, PriorityPremise};
-use super::{Jobs, acting, quota, write};
+use super::{Jobs, acting, write};
 use crate::error::ServiceError;
 
 pub async fn handle(
@@ -178,22 +179,19 @@ async fn decide(
         ),
         None => None,
     };
-    // Quota judges a new Job before the rest of its admission, so that a
-    // blocked user's Job is refused for quota even below a parent that quota
-    // already cancelled. A Job that exists already is the repeat's to answer.
-    if existing.is_none()
-        && let Err(refusal) = quota::refused_places(jobs, runs_for.as_ref())
-            .await?
-            .guard_admits(TreePlace::of(command.parent_job_id))
-    {
-        return reject(jobs, wire, &refusal, metadata, caller).await;
-    }
+    // A Job that exists already is answered by the repeat, which weighs no
+    // quota: its entry is read only for a new Job.
+    let quota = match existing {
+        Some(_) => RefusedPlaces::NONE,
+        None => quota::refused_places(jobs, runs_for.as_ref()).await?,
+    };
     let outcome = create_job(
         command.clone(),
         existing.as_ref(),
         parent.as_ref(),
         user_maximum.as_ref(),
         &jobs.limits,
+        quota,
     );
     match outcome {
         Ok(CreateOutcome::AlreadyQueued) => Ok(()),

@@ -38,7 +38,14 @@ fn queued() -> JobEvent {
         payload: None,
         call: None,
     };
-    match create_job(command, None, None, None, &ServiceLimits::default()) {
+    match create_job(
+        command,
+        None,
+        None,
+        None,
+        &ServiceLimits::default(),
+        crate::domain::quota::RefusedPlaces::NONE,
+    ) {
         Ok(CreateOutcome::Queued(result)) => result.events.into_iter().next().unwrap(),
         other => panic!("a fresh declaration is queued, got {other:?}"),
     }
@@ -186,6 +193,7 @@ pub(crate) fn samples_of(kind: Kind) -> Vec<(JobEvent, RunInboxEffect)> {
                 reason_code: ReasonCode::new("job_cancelled").unwrap(),
                 requested_by: None,
                 originating_job_id: None,
+                cause: None,
             }),
             untouched,
         )],

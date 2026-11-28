@@ -54,7 +54,6 @@ mod tests {
         runner_type_retired: false,
         parent_job_terminal: false,
         restart_job_live: false,
-        quota: RefusedPlaces::NONE,
         place: TreePlace::Top,
     };
 
@@ -69,7 +68,7 @@ mod tests {
                 obstacles,
             }),
         };
-        match decide_deliveries(tree, &[recipient]) {
+        match decide_deliveries(tree, &[recipient], RefusedPlaces::NONE) {
             Ok(plan) => plan.0[0].starts_restart,
             Err(_) => false,
         }
@@ -85,11 +84,11 @@ mod tests {
                         runner_type_retired: bits & 1 != 0,
                         parent_job_terminal: bits & 2 != 0,
                         restart_job_live: bits & 4 != 0,
-                        quota: RefusedPlaces::NONE,
                         place: TreePlace::Top,
                     };
                     let entry = entry(state, declares, holds);
-                    let listed = entry.restartable_now(obstacles) == Some(true);
+                    let listed =
+                        entry.restartable_now(obstacles, RefusedPlaces::NONE) == Some(true);
                     let wakes = decide_restart_wake(&entry, obstacles, true).is_due();
                     assert_eq!(listed, wakes, "{state:?} {obstacles:?}");
                     assert_eq!(

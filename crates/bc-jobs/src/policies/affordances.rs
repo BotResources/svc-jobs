@@ -1,4 +1,7 @@
+use crate::domain::actions::Availability;
 use crate::domain::job::Job;
+use crate::domain::job::parenting::ParentContext;
+use crate::domain::quota::RefusedPlaces;
 use crate::event::job::JobEvent;
 use crate::event::job_facts::JobAffordancesChanged;
 
@@ -23,6 +26,32 @@ pub fn descendant_affordances_changed(settled_parent: &Job, children: &[Job]) ->
             JobEvent::JobAffordancesChanged(JobAffordancesChanged {
                 job_id: child.id(),
                 caused_by_job_id: Some(settled_parent.id()),
+            })
+        })
+        .collect()
+}
+
+/// When the entry of a user changes, or the instant it names passes: the
+/// Jobs of that user whose manual retry quota alone may open or close — those
+/// that every other reason leaves retryable. `parent_of` gives the loaded
+/// parent of a child; a child whose parent is not given is left out.
+pub fn quota_affordances_changed<'a>(
+    candidates: &'a [Job],
+    parent_of: impl Fn(&Job) -> Option<&'a Job>,
+) -> Vec<JobEvent> {
+    candidates
+        .iter()
+        .filter(|job| {
+            let parent = ParentContext::of(parent_of(job));
+            matches!(
+                job.can_manual_retry(parent, RefusedPlaces::NONE),
+                Ok(Availability::Available)
+            )
+        })
+        .map(|job| {
+            JobEvent::JobAffordancesChanged(JobAffordancesChanged {
+                job_id: job.id(),
+                caused_by_job_id: None,
             })
         })
         .collect()
@@ -130,5 +159,56 @@ mod tests {
         let child = failed(Some(&parent));
         // When/Then: the retry stays open, so nothing is pushed
         assert!(descendant_affordances_changed(&parent, &[child]).is_empty());
+    }
+
+    fn failed_for_quota() -> JobBuilder {
+        JobBuilder::new()
+            .with_run(
+                RunBuilder::new(1)
+                    .started(ts(5))
+                    .failed(
+                        ts(20),
+                        crate::domain::run::failure::RunFailureKind::Permanent,
+                    )
+                    .build(),
+            )
+            .with_resolution(
+                JobResolution::failed(
+                    resolution_id(),
+                    ts(30),
+                    JobFailureCause::DeclaredByOwner,
+                    None,
+                )
+                .unwrap(),
+            )
+    }
+
+    #[test]
+    fn a_quota_change_flips_only_the_failed_jobs_that_nothing_else_keeps_from_a_retry() {
+        // Given: a retryable FAILED Job, a completed Job and a FAILED Job already retried
+        let retryable = failed_for_quota().build();
+        let completed = JobBuilder::new()
+            .with_resolution(JobResolution::completed(resolution_id(), ts(30)))
+            .build();
+        let retried = failed_for_quota()
+            .manually_retried_by(job_id(), false)
+            .build();
+        let candidates = [retryable.clone(), completed, retried];
+        // When: the entry of their user changes
+        let pushed = quota_affordances_changed(&candidates, |_| None);
+        // Then: only the retryable one is told its affordances changed, with no cause Job
+        assert_eq!(
+            pushed,
+            vec![JobEvent::JobAffordancesChanged(JobAffordancesChanged {
+                job_id: retryable.id(),
+                caused_by_job_id: None,
+            })]
+        );
+    }
+
+    #[test]
+    fn a_failed_child_whose_parent_is_not_given_is_left_out() {
+        let child = failed_for_quota().with_parent(job_id()).build();
+        assert!(quota_affordances_changed(std::slice::from_ref(&child), |_| None).is_empty());
     }
 }

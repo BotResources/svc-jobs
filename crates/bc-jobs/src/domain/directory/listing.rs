@@ -19,10 +19,6 @@ pub struct RestartObstacles {
     pub runner_type_retired: bool,
     pub parent_job_terminal: bool,
     pub restart_job_live: bool,
-    /// Where quota refuses a new Job for the user of the Tree, now. Only the
-    /// sending of a mail knows it; every other reader leaves it at `NONE`, and
-    /// the restart Job itself meets the same decision when it is created.
-    pub quota: RefusedPlaces,
     /// Where the restart Job would stand: a Job with no parent when the Job of
     /// the agent's Run is its own parent.
     pub place: TreePlace,
@@ -61,6 +57,9 @@ impl DirectoryEntry {
         }
     }
 
+    /// The standing the stored facts give, before quota. A restart wake is
+    /// decided on it: the restart Job it starts meets quota at its creation
+    /// (`restart_job`), which then drops the wake and leaves the mail unread.
     pub fn restart_standing(&self, obstacles: RestartObstacles) -> RestartStanding {
         match self.state {
             AgentState::Running => RestartStanding::Running,
@@ -70,15 +69,32 @@ impl DirectoryEntry {
             }
             AgentState::Finished if obstacles.restart_job_live => RestartStanding::RestartInFlight,
             AgentState::Finished if obstacles.runner_type_retired => RestartStanding::TypeRetired,
-            AgentState::Finished if obstacles.quota.refuses(obstacles.place) => {
-                RestartStanding::QuotaExhausted
-            }
             AgentState::Finished => RestartStanding::Allowed,
         }
     }
 
-    pub fn restartable_now(&self, obstacles: RestartObstacles) -> Option<bool> {
+    /// The standing a sender or a reader of the directory is told now: the
+    /// stored facts, then quota. `quota` is where quota refuses a new Job for
+    /// the user of the Tree — every agent of a Tree works for that one user.
+    pub fn restart_standing_under(
+        &self,
+        obstacles: RestartObstacles,
+        quota: RefusedPlaces,
+    ) -> RestartStanding {
         match self.restart_standing(obstacles) {
+            RestartStanding::Allowed if quota.refuses(obstacles.place) => {
+                RestartStanding::QuotaExhausted
+            }
+            standing => standing,
+        }
+    }
+
+    pub fn restartable_now(
+        &self,
+        obstacles: RestartObstacles,
+        quota: RefusedPlaces,
+    ) -> Option<bool> {
+        match self.restart_standing_under(obstacles, quota) {
             RestartStanding::Running => None,
             standing => Some(standing.is_allowed()),
         }
@@ -88,7 +104,8 @@ impl DirectoryEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixtures::run_id;
+    use crate::domain::quota::{QuotaEnforcement, QuotaMode, QuotaStanding};
+    use crate::fixtures::{run_id, ts, user};
     use uuid::Uuid;
 
     fn entry(state: AgentState, declares_restart: bool, holds_saved_state: bool) -> DirectoryEntry {
@@ -107,7 +124,6 @@ mod tests {
         runner_type_retired: false,
         parent_job_terminal: false,
         restart_job_live: false,
-        quota: RefusedPlaces::NONE,
         place: TreePlace::Top,
     };
 
@@ -122,30 +138,42 @@ mod tests {
     #[test]
     fn a_finished_agent_is_restartable_now_unless_its_type_is_retired_or_its_parent_ended() {
         let finished = entry(AgentState::Finished, true, true);
-        assert_eq!(finished.restartable_now(CLEAR), Some(true));
         assert_eq!(
-            finished.restartable_now(RestartObstacles {
-                runner_type_retired: true,
-                ..CLEAR
-            }),
+            finished.restartable_now(CLEAR, RefusedPlaces::NONE),
+            Some(true)
+        );
+        assert_eq!(
+            finished.restartable_now(
+                RestartObstacles {
+                    runner_type_retired: true,
+                    ..CLEAR
+                },
+                RefusedPlaces::NONE
+            ),
             Some(false)
         );
         assert_eq!(
-            finished.restartable_now(RestartObstacles {
-                parent_job_terminal: true,
-                ..CLEAR
-            }),
+            finished.restartable_now(
+                RestartObstacles {
+                    parent_job_terminal: true,
+                    ..CLEAR
+                },
+                RefusedPlaces::NONE
+            ),
             Some(false)
         );
         assert_eq!(
-            finished.restartable_now(RestartObstacles {
-                restart_job_live: true,
-                ..CLEAR
-            }),
+            finished.restartable_now(
+                RestartObstacles {
+                    restart_job_live: true,
+                    ..CLEAR
+                },
+                RefusedPlaces::NONE
+            ),
             Some(false)
         );
         assert_eq!(
-            entry(AgentState::Running, true, true).restartable_now(CLEAR),
+            entry(AgentState::Running, true, true).restartable_now(CLEAR, RefusedPlaces::NONE),
             None
         );
     }
@@ -177,7 +205,6 @@ mod tests {
             runner_type_retired: true,
             parent_job_terminal: true,
             restart_job_live: true,
-            quota: RefusedPlaces::NONE,
             place: TreePlace::Top,
         };
         let without_saved_state = entry(AgentState::Finished, true, false);
@@ -197,5 +224,81 @@ mod tests {
         assert_eq!(with_inbox.mail_address(), Some(with_inbox.agent_id));
         with_inbox.has_inbox = false;
         assert_eq!(with_inbox.mail_address(), None);
+    }
+
+    fn blocked_in(mode: QuotaMode) -> RefusedPlaces {
+        QuotaEnforcement::on(mode).refused_places(
+            Some(&user()),
+            QuotaStanding::Listed {
+                blocked_until: ts(200),
+            },
+            ts(100),
+        )
+    }
+
+    #[test]
+    fn quota_keeps_a_finished_agent_from_restarting_at_the_places_its_mode_refuses() {
+        // Given: a finished agent that could restart, at the top of its Tree and as a child
+        let finished = entry(AgentState::Finished, true, true);
+        let child = RestartObstacles {
+            place: TreePlace::Child,
+            ..CLEAR
+        };
+        // When: its user is blocked in STOP_NEW_TOP_JOBS, then in STOP_NEW_JOBS
+        let top_only = blocked_in(QuotaMode::StopNewTopJobs);
+        let every_place = blocked_in(QuotaMode::StopNewJobs);
+        // Then: the top agent is not restartable now, the child is until children are refused too
+        assert_eq!(finished.restartable_now(CLEAR, top_only), Some(false));
+        assert_eq!(
+            finished.restart_standing_under(CLEAR, top_only),
+            RestartStanding::QuotaExhausted
+        );
+        assert_eq!(finished.restartable_now(child, top_only), Some(true));
+        assert_eq!(finished.restartable_now(child, every_place), Some(false));
+        // Then: and a running agent stays running whatever quota says
+        assert_eq!(
+            entry(AgentState::Running, true, true).restartable_now(CLEAR, every_place),
+            None
+        );
+    }
+
+    #[test]
+    fn quota_stands_after_every_stored_obstacle_and_never_hides_one() {
+        let finished = entry(AgentState::Finished, true, true);
+        let blocked = blocked_in(QuotaMode::StopNewJobs);
+        for (obstacles, standing) in [
+            (
+                RestartObstacles {
+                    runner_type_retired: true,
+                    ..CLEAR
+                },
+                RestartStanding::TypeRetired,
+            ),
+            (
+                RestartObstacles {
+                    restart_job_live: true,
+                    ..CLEAR
+                },
+                RestartStanding::RestartInFlight,
+            ),
+            (
+                RestartObstacles {
+                    parent_job_terminal: true,
+                    ..CLEAR
+                },
+                RestartStanding::ParentJobTerminal,
+            ),
+        ] {
+            assert_eq!(
+                finished.restart_standing_under(obstacles, blocked),
+                standing
+            );
+            assert_eq!(finished.restart_standing(obstacles), standing);
+        }
+        assert_eq!(finished.restart_standing(CLEAR), RestartStanding::Allowed);
+        assert_eq!(
+            finished.restart_standing_under(CLEAR, RefusedPlaces::NONE),
+            RestartStanding::Allowed
+        );
     }
 }

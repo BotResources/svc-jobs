@@ -12,6 +12,7 @@ fn a_job_loaded_under_another_id_never_absorbs_a_creation() {
         None,
         None,
         &ServiceLimits::default(),
+        crate::domain::quota::RefusedPlaces::NONE,
     );
     // Then: the mismatch fails loud rather than swallowing a legitimate creation
     assert_eq!(

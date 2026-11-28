@@ -3,11 +3,13 @@ use bc_jobs::domain::directory::registration::{
 };
 use bc_jobs::domain::directory::{AgentId, AgentState};
 use bc_jobs::domain::ids::RunId;
+use bc_jobs::domain::quota::RefusedPlaces;
 use bc_jobs::domain::runner::work::{MarkReadRefusal, RunRefusal};
 use bc_jobs::ports::directory::{AgentDirectory, ListedEntry, RunCaller};
 use bc_jobs::ports::inbox::Inbox;
 use contract_jobs::runner_surface as wire;
 
+use super::quota::gate as quota;
 use super::{Jobs, catch_up};
 
 pub async fn register_agents(
@@ -103,19 +105,28 @@ pub async fn list_agents(
         runner_type,
         instance_key: &request.instance_key,
     };
-    match jobs.store.list(caller, &require_live).await {
-        Ok(Ok(rows)) => Some(wire::ListAgentsReply::listed(
-            rows.into_iter()
-                .filter(|row| row.entry.is_listed())
-                .map(listed)
-                .collect(),
-        )),
-        Ok(Err(refusal)) => Some(refused_listing(refusal)),
+    let rows = match jobs.store.list(caller, &require_live).await {
+        Ok(Ok(rows)) => rows,
+        Ok(Err(refusal)) => return Some(refused_listing(refusal)),
         Err(error) => {
             tracing::warn!(error = %error, "the agents of a tree could not be read");
-            None
+            return None;
         }
-    }
+    };
+    // Every agent of a Tree works for the one user of the caller's Tree.
+    let quota = match quota::refused_places_in_tree_of_run(jobs, run_id).await {
+        Ok(quota) => quota,
+        Err(error) => {
+            tracing::warn!(error = %error, "the quota of a tree could not be read");
+            return None;
+        }
+    };
+    Some(wire::ListAgentsReply::listed(
+        rows.into_iter()
+            .filter(|row| row.entry.is_listed())
+            .map(|row| listed(row, quota))
+            .collect(),
+    ))
 }
 
 fn decode_registration(request: &wire::RegisterAgents) -> Option<(RunId, Vec<AgentDeclaration>)> {
@@ -171,7 +182,7 @@ fn mark_read_reason(refusal: &MarkReadRefusal) -> wire::SurfaceReason {
     }
 }
 
-fn listed(row: ListedEntry) -> wire::ListedAgent {
+fn listed(row: ListedEntry, quota: RefusedPlaces) -> wire::ListedAgent {
     let obstacles = row.obstacles;
     let entry = row.entry;
     wire::ListedAgent {
@@ -184,6 +195,6 @@ fn listed(row: ListedEntry) -> wire::ListedAgent {
         },
         has_inbox: entry.has_inbox,
         mail_address: entry.mail_address().map(|address| address.as_uuid()),
-        restartable_now: entry.restartable_now(obstacles),
+        restartable_now: entry.restartable_now(obstacles, quota),
     }
 }

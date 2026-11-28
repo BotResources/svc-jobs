@@ -62,6 +62,20 @@ pub async fn bucket_exists(nats: &TestNats) -> bool {
     nats.jetstream().get_key_value(BUCKET).await.is_ok()
 }
 
+/// The value the bucket holds for `user`, if any.
+pub async fn entry_of(nats: &TestNats, user: Uuid) -> Option<Value> {
+    let store = nats
+        .jetstream()
+        .get_key_value(BUCKET)
+        .await
+        .expect("the blocked users bucket is declared");
+    store
+        .get(key_of(user))
+        .await
+        .expect("the blocked users bucket reads")
+        .map(|value| serde_json::from_slice(&value).expect("the quota service writes JSON"))
+}
+
 pub fn key_of(user: Uuid) -> String {
     user.as_hyphenated().to_string()
 }
@@ -249,6 +263,82 @@ pub async fn await_notice(fixture: &JobsFixture, work: &Work, address: Uuid, job
 
 async fn notices(fixture: &JobsFixture, work: &Work, address: Uuid) -> Vec<Value> {
     gesture::items(&gesture::unread(&fixture.gql(), &runner_access(), work, Some(address)).await)
+}
+
+/// Retries the FAILED Job `failed` by hand, as `passport`.
+pub async fn retry(fixture: &JobsFixture, passport: &Passport, failed: Uuid) -> Value {
+    let resolution =
+        gql::job_view(&fixture.gql(), fixture.admin(), failed).await["job"]["resolution"]["id"]
+            .as_str()
+            .and_then(|id| Uuid::parse_str(id).ok())
+            .expect("a failed Job names its resolution");
+    gql::manual_retry_job(
+        &fixture.gql(),
+        passport,
+        Uuid::now_v7(),
+        failed,
+        Uuid::now_v7(),
+        resolution,
+    )
+    .await
+}
+
+/// A Job with no parent declared for `user` on `runner`, which fails for good.
+pub async fn failed_top(
+    fixture: &JobsFixture,
+    producer: &Producer<'_>,
+    runner: &mut FakeRunner<'_>,
+    user: Uuid,
+) -> Uuid {
+    let failing = JobDeclaration::new(&runner.runner_type)
+        .triggered_by_user(user)
+        .with_max_attempts(1);
+    producer.declare(&failing).await;
+    let trigger = runner.next_trigger(LONG).await;
+    assert_eq!(runner::job_id(&trigger), failing.job_id);
+    runner.start_applied(fixture, &trigger).await;
+    runner
+        .fail_run(&trigger, "PERMANENT", "provider_refused", None)
+        .await;
+    gql::wait_for_status(
+        &fixture.gql(),
+        fixture.admin(),
+        failing.job_id,
+        "FAILED",
+        LONG,
+    )
+    .await;
+    failing.job_id
+}
+
+/// The manual retry of `view` is blocked `quota_exhausted`, and says until when.
+pub fn assert_retry_blocked_for_quota(view: &Value, what: &str) {
+    assert_eq!(
+        gql::assert_blocked(view, "manual_retry"),
+        QUOTA_EXHAUSTED,
+        "{what}: {view}"
+    );
+    assert!(
+        gql::affordance(view, "manual_retry")["params"]["blockedUntil"].is_string(),
+        "{what}: the affordance says until when the user is blocked: {view}"
+    );
+}
+
+/// `restartable_now` of `agent` in a runner's `list_agents` reply.
+pub fn restartable_in_listing(listing: &Value, agent: Uuid) -> Value {
+    assert_eq!(
+        listing["accepted"], true,
+        "the listing is served: {listing}"
+    );
+    listing["agents"]
+        .as_array()
+        .and_then(|agents| {
+            agents
+                .iter()
+                .find(|listed| listed["agent_id"] == agent.to_string())
+        })
+        .map(|listed| listed["restartable_now"].clone())
+        .unwrap_or_else(|| panic!("the agent {agent} is listed: {listing}"))
 }
 
 /// Polls `check` until it holds or `timeout` passes.

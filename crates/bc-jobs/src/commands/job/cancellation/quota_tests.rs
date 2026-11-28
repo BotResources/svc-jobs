@@ -37,13 +37,10 @@ fn a_quota_cancel_asks_the_run_to_stop_for_quota_exhausted() {
             requester: CancelRequester::Quota,
         })
         .unwrap();
-    // Then: the stop request carries the quota reason, which is the quota cause
+    // Then: the stop request carries the quota cause, and the quota reason
     let requested = stop_request(&result);
+    assert_eq!(requested.cause, Some(StopCause::QuotaExhausted));
     assert_eq!(requested.reason_code.as_str(), "quota_exhausted");
-    assert_eq!(
-        StopCause::of_reason(&requested.reason_code),
-        Some(StopCause::QuotaExhausted)
-    );
     assert_eq!(requested.requested_by, None);
     match result.events.last() {
         Some(JobEvent::JobCancelled(fact)) => assert_eq!(fact.originating_job_id, None),
@@ -66,6 +63,7 @@ fn the_cascade_of_a_quota_cancel_keeps_the_cause_and_names_its_origin() {
         .unwrap();
     // Then: its Run is asked to stop for quota too, and the origin is recorded
     let requested = stop_request(&result);
+    assert_eq!(requested.cause, Some(StopCause::QuotaExhausted));
     assert_eq!(requested.reason_code.as_str(), "quota_exhausted");
     assert_eq!(requested.originating_job_id, Some(origin));
 }
@@ -106,28 +104,63 @@ fn every_other_cancel_and_its_cascade_carry_no_cause() {
                 "job_cancelled",
                 "{requester:?}"
             );
-            assert_eq!(StopCause::of_reason(&requested.reason_code), None);
+            assert_eq!(requested.cause, None, "{requester:?}");
         }
     }
 }
 
 #[test]
-fn a_quota_cancel_reaching_a_terminal_job_changes_nothing() {
-    // Given: a Job that already completed
-    let job = JobBuilder::new()
-        .with_resolution(JobResolution::completed(resolution_id(), ts(30)))
-        .build();
-    // When: quota enforcement reaches it, as another pod already did
-    let result = job
-        .cancel(CancelJob {
+fn a_quota_cancel_reaching_a_terminal_job_is_refused_and_changes_nothing() {
+    // Given: a Job that already completed, and one that already failed
+    for resolution in [
+        JobResolution::completed(resolution_id(), ts(30)),
+        JobResolution::cancelled(resolution_id(), ts(30)),
+    ] {
+        let job = JobBuilder::new().with_resolution(resolution).build();
+        // When: quota enforcement reaches it, as another pod or the end of its Run did first
+        let result = job.cancel(CancelJob {
             resolution_id: resolution_id(),
             requester: CancelRequester::Quota,
-        })
-        .unwrap();
-    // Then: nothing happens and the warning says why
-    assert!(result.events.is_empty());
-    assert_eq!(
-        result.warnings,
-        vec![CommandWarning::CancelledJobAlreadyTerminal]
-    );
+        });
+        // Then: it is refused as terminal, so the cancel use case removes nothing of it
+        assert!(
+            matches!(result, Err(JobsError::JobAlreadyTerminal { .. })),
+            "{result:?}"
+        );
+    }
+}
+
+#[test]
+fn a_stop_request_written_before_the_cause_existed_reads_with_no_cause() {
+    // Given: the payload of a stop request stored by Jobs 0.9
+    let stored = serde_json::json!({
+        "job_id": job_id().as_uuid(),
+        "run_id": crate::fixtures::run_id().as_uuid(),
+        "reason_code": "job_cancelled",
+        "requested_by": null,
+        "originating_job_id": null,
+    });
+    // When: it is read back
+    let fact: RunCancellationRequested = serde_json::from_value(stored).unwrap();
+    // Then: it carries no cause, and a fact with no cause writes none
+    assert_eq!(fact.cause, None);
+    let written = serde_json::to_value(&fact).unwrap();
+    assert!(written.get("cause").is_none(), "{written}");
+}
+
+#[test]
+fn the_quota_cause_is_written_with_its_stable_word() {
+    let fact = stop_request(
+        &running_job()
+            .cancel(CancelJob {
+                resolution_id: resolution_id(),
+                requester: CancelRequester::Quota,
+            })
+            .unwrap(),
+    )
+    .clone();
+    let written = serde_json::to_value(&fact).unwrap();
+    assert_eq!(written["cause"], "QUOTA_EXHAUSTED");
+    let read: RunCancellationRequested = serde_json::from_value(written).unwrap();
+    assert_eq!(read, fact);
 }

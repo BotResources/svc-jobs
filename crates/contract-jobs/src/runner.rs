@@ -139,6 +139,25 @@ pub struct CancelRun {
     pub cause: Option<Reason<CancelCause>>,
 }
 
+impl CancelRun {
+    /// The cancel entry of `run_id`, of version 1, with no cause.
+    pub fn new(run_id: Uuid) -> Self {
+        Self {
+            version: WIRE_VERSION,
+            run_id,
+            cause: None,
+        }
+    }
+
+    /// The cancel entry of `run_id`, of version 1, naming why the Run stops.
+    pub fn with_cause(run_id: Uuid, cause: CancelCause) -> Self {
+        Self {
+            cause: Some(Reason::Known(cause)),
+            ..Self::new(run_id)
+        }
+    }
+}
+
 pub const CANCEL_CAUSE_QUOTA_EXHAUSTED: &str = "QUOTA_EXHAUSTED";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

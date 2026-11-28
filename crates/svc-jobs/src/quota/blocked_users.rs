@@ -4,8 +4,7 @@ use bc_jobs::domain::ids::KnownUserId;
 use bc_jobs::domain::quota::QuotaStanding;
 use bc_jobs::ports::PortError;
 use bc_jobs::ports::quota::QuotaRegister;
-use contract_jobs::quota::{QuotaBlock, quota_blocked_key};
-use contract_jobs::runner::WIRE_VERSION;
+use contract_jobs::quota::{QUOTA_WIRE_VERSION, QuotaBlock, quota_blocked_key};
 
 use crate::runner_transport::transport_error;
 
@@ -40,7 +39,7 @@ impl QuotaRegister for BlockedUsers {
 /// read blocks nobody, and says so in the logs.
 pub fn standing_of_entry(key: &str, value: &[u8]) -> QuotaStanding {
     match serde_json::from_slice::<QuotaBlock>(value) {
-        Ok(block) if block.version == WIRE_VERSION => QuotaStanding::Listed {
+        Ok(block) if block.version == QUOTA_WIRE_VERSION => QuotaStanding::Listed {
             blocked_until: block.blocked_until,
         },
         Ok(block) => {

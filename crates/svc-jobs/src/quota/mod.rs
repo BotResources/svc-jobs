@@ -1,10 +1,14 @@
 //! The quota adapters: the blocked users bucket the quota service of the
-//! deployment writes (`JOBS_QUOTA_BLOCKED`), read at the creation of a Job and
-//! watched to cancel the work of a user that becomes blocked, and the
+//! deployment writes (`JOBS_QUOTA_BLOCKED`), read where a decision needs a
+//! user's entry and watched while quota is on, and the
 //! `jobs.quota_enforcement` entry Jobs publishes at start.
 //!
-//! Quota off, nothing here is bound: the bucket may be absent, and Jobs never
-//! reads it.
+//! Quota off, the bucket is not bound: it may be absent, and Jobs never reads
+//! nor watches it. The enforcement entry is published either way.
+//!
+//! The bucket is reached with the NATS client itself, not through the fabric:
+//! the fabric has no facade for a bucket another service writes and Jobs owns
+//! the format of. That access stays in this module.
 
 pub mod blocked_users;
 pub mod offer;

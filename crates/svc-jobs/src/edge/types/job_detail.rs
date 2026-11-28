@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use async_graphql::{Json, Object};
 use bc_jobs::domain::job::Job;
+use bc_jobs::domain::quota::RefusalsByUser;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use uuid::Uuid;
@@ -18,6 +19,8 @@ use crate::edge::tree::JobTree;
 pub struct GqlJobDetail {
     pub job: Arc<Job>,
     pub tree: Arc<JobTree>,
+    /// The quota of the users of the Tree, for the views of the children.
+    pub refusals: Arc<RefusalsByUser>,
 }
 
 #[Object(name = "JobsJobDetail")]
@@ -156,6 +159,7 @@ impl GqlJobDetail {
                 job: Arc::clone(child),
                 parent: Some(Arc::clone(&self.job)),
                 tree: Arc::clone(&self.tree),
+                refusals: Arc::clone(&self.refusals),
             })
             .collect()
     }

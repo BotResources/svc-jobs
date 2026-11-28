@@ -11,7 +11,8 @@ use bc_jobs::ports::mail::{
 use uuid::Uuid;
 
 use super::{Jobs, Outcome, WorkIds, started};
-use crate::app::{quota, service_metadata};
+use crate::app::quota::gate as quota;
+use crate::app::service_metadata;
 use crate::error::ServiceError;
 
 pub struct SendMailInput {
@@ -112,15 +113,9 @@ async fn deliver(jobs: &Jobs, input: SendMailInput) -> Outcome<Sent> {
 /// Tree works for the user of its Initial Job, the sender's user. A sender
 /// whose Job Jobs does not know is refused by the send itself.
 async fn sender_quota(jobs: &Jobs, job_id: Uuid) -> Result<RefusedPlaces, ServiceError> {
-    if !jobs.quota.enforcement.is_enabled() {
-        return Ok(RefusedPlaces::NONE);
-    }
-    let Ok(job_id) = JobId::new(job_id) else {
-        return Ok(RefusedPlaces::NONE);
-    };
-    match jobs.load(job_id).await? {
-        Some(job) => quota::refused_places(jobs, job.triggered_by()).await,
-        None => Ok(RefusedPlaces::NONE),
+    match JobId::new(job_id) {
+        Ok(job_id) => quota::refused_places_in_tree_of(jobs, job_id).await,
+        Err(_) => Ok(RefusedPlaces::NONE),
     }
 }
 

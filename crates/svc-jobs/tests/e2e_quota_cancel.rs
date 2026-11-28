@@ -114,6 +114,47 @@ async fn stop_and_cancel_cancels_the_running_jobs_of_a_user_who_becomes_blocked(
     fixture.shutdown().await;
 }
 
+/// Review N8: every pod watches the bucket and sweeps; each Job of the blocked
+/// user is still cancelled once.
+#[tokio::test]
+async fn two_pods_in_stop_and_cancel_cancel_each_job_of_a_blocked_user_once() {
+    // Given: two pods in STOP_AND_CANCEL, and U's running Job A, its running child B
+    // and a waiting Job C
+    let fixture = JobsFixture::start_cluster(2, stop_and_cancel(30)).await;
+    let events = EventLog::open_v2(fixture.fabric()).await;
+    let producer = Producer::new(fixture.fabric(), "projects");
+    let u = Uuid::now_v7();
+    let mut top = quota::served(&fixture, "two-pods-top").await;
+    let mut below = quota::served(&fixture, "two-pods-below").await;
+    let (a, a_trigger) = quota::running_root(&fixture, &producer, &mut top, u).await;
+    let b = quota::call_from(&fixture, &top, &a_trigger, &below.runner_type, "SYNC", None).await;
+    let b_trigger = below.next_trigger(LONG).await;
+    below.start_applied(&fixture, &b_trigger).await;
+    let c = JobDeclaration::new(&wire::unique_runner_type("two-pods-waiting")).triggered_by_user(u);
+    producer.declare(&c).await;
+    events.expect_one(wire::FACT_QUEUED, c.job_id, LONG).await;
+
+    // When: an entry blocking U is written, and both pods see it
+    quota::block(fixture.nats(), u).await;
+
+    // Then: A, B and C are cancelled, each by one cancelled event only
+    for job in [a, b, c.job_id] {
+        gql::wait_for_status(&fixture.gql(), fixture.admin(), job, "CANCELLED", LONG).await;
+        events.expect_one(wire::FACT_CANCELLED, job, LONG).await;
+    }
+    tokio::time::sleep(QUIET).await;
+    for job in [a, b, c.job_id] {
+        assert_eq!(
+            events.count_of(wire::FACT_CANCELLED, job),
+            1,
+            "two pods cancel the Job {job} once"
+        );
+    }
+    let a_run = runner::run_id(&a_trigger);
+    assert_quota_entry(&top.await_cancel_entry(a_run, LONG).await, a_run);
+    fixture.shutdown().await;
+}
+
 /// Registry test "STOP_AND_CANCEL applies at start to entries already in the
 /// bucket" (01a22327-ac10-71d8-8933-179b08d3a5ef).
 #[tokio::test]

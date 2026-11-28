@@ -2,7 +2,6 @@ use chrono::TimeDelta;
 use serde_json::json;
 
 use super::*;
-use crate::domain::keys::ReasonCode;
 use crate::error::JobsError;
 use crate::fixtures::{job_id, ts, user};
 
@@ -167,12 +166,14 @@ fn the_setting_reads_exactly_the_three_published_modes() {
 }
 
 #[test]
-fn only_the_quota_reason_carries_a_stop_cause() {
+fn the_stop_cause_maps_its_one_word_both_ways_and_refuses_any_other() {
+    assert_eq!(StopCause::QuotaExhausted.as_db_str(), "QUOTA_EXHAUSTED");
     assert_eq!(
-        StopCause::of_reason(&ReasonCode::new(QUOTA_CANCEL_REASON).unwrap()),
-        Some(StopCause::QuotaExhausted)
+        StopCause::from_db_str("QUOTA_EXHAUSTED"),
+        Ok(StopCause::QuotaExhausted)
     );
-    for other in ["job_cancelled", "job_resolved", "trigger_stranded"] {
-        assert_eq!(StopCause::of_reason(&ReasonCode::new(other).unwrap()), None);
+    assert_eq!(StopCause::QuotaExhausted.reason_code(), QUOTA_CANCEL_REASON);
+    for other in ["quota_exhausted", "BUDGET", ""] {
+        assert!(StopCause::from_db_str(other).is_err(), "{other}");
     }
 }

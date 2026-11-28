@@ -5,7 +5,7 @@ use crate::domain::job::Job;
 use crate::domain::job::resolution::JobResolutionKind;
 use crate::domain::keys::ReasonCode;
 use crate::domain::ownership::CancelRequester;
-use crate::domain::quota::{QUOTA_CANCEL_REASON, StopCause};
+use crate::domain::quota::StopCause;
 use crate::domain::references::KnownUser;
 use crate::domain::run::Run;
 use crate::error::JobsError;
@@ -66,14 +66,12 @@ impl Job {
         command
             .requester
             .guard_may_cancel(self.requester(), self.triggered_by())?;
-        let reason_code = match command.requester.stop_cause() {
-            Some(StopCause::QuotaExhausted) => QUOTA_CANCEL_REASON,
-            None => CANCELLED_BY_JOB,
-        };
+        let cause = command.requester.stop_cause();
         let withdrawal = RunWithdrawal {
-            reason_code: ReasonCode::new(reason_code)?,
+            reason_code: ReasonCode::new(cause.map_or(CANCELLED_BY_JOB, StopCause::reason_code))?,
             requested_by: command.requester.known_user().cloned(),
             originating_job_id: command.requester.originating_job_id(),
+            cause,
         };
         let mut result = CommandResult::new(self.withdraw_active_run(&withdrawal));
         if self.active_run().is_some_and(Run::is_held_by_an_instance) {

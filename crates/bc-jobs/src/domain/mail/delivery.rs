@@ -1,6 +1,7 @@
 use super::refusal::{BadAddress, BadAddressReason, MailRefusal};
 use crate::domain::directory::listing::{DirectoryEntry, RestartObstacles, RestartStanding};
 use crate::domain::ids::{AgentId, JobId};
+use crate::domain::quota::RefusedPlaces;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecipientKind {
@@ -83,14 +84,17 @@ pub struct Delivery {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Deliveries(pub Vec<Delivery>);
 
+/// `quota` is where quota refuses a new Job for the user of the sender's
+/// Tree, now. A recipient outside that Tree is refused before it is read.
 pub fn decide_deliveries(
     sender_initial_job: JobId,
     recipients: &[Recipient],
+    quota: RefusedPlaces,
 ) -> Result<Deliveries, MailRefusal> {
     let mut deliveries = Vec::with_capacity(recipients.len());
     let mut bad = Vec::new();
     for recipient in recipients {
-        match decide_one(sender_initial_job, recipient) {
+        match decide_one(sender_initial_job, recipient, quota) {
             Ok(delivery) => deliveries.push(delivery),
             Err(reason) => bad.push(BadAddress {
                 address: recipient.address,
@@ -108,6 +112,7 @@ pub fn decide_deliveries(
 fn decide_one(
     sender_initial_job: JobId,
     recipient: &Recipient,
+    quota: RefusedPlaces,
 ) -> Result<Delivery, BadAddressReason> {
     let held = match &recipient.standing {
         AddressStanding::Unknown => return Err(BadAddressReason::RecipientUnknown),
@@ -127,7 +132,7 @@ fn decide_one(
         starts_restart: starts_restart && recipient.kind == RecipientKind::Direct,
         refused_restart,
     };
-    match held.entry.restart_standing(held.obstacles) {
+    match held.entry.restart_standing_under(held.obstacles, quota) {
         RestartStanding::Running | RestartStanding::RestartInFlight => {
             Ok(delivery(true, false, None))
         }
