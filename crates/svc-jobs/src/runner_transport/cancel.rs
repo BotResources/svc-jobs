@@ -10,6 +10,7 @@ pub async fn request_stop(channels: &RunnerChannels, run_id: RunId) -> Result<()
     let entry = wire::CancelRun {
         version: wire::WIRE_VERSION,
         run_id: run_id.as_uuid(),
+        cause: None,
     };
     let bytes = serde_json::to_vec(&entry).map_err(transport_error)?;
     channels
