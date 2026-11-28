@@ -5,6 +5,7 @@ pub mod db;
 pub mod edge;
 pub mod error;
 mod pg;
+pub mod quota;
 pub mod runner_transport;
 pub mod runtime;
 pub mod scope_declaration;
@@ -18,6 +19,7 @@ use std::sync::{Arc, OnceLock};
 use axum::Router;
 use axum::routing::{get, post};
 use bc_jobs::ports::environment::Clock;
+use bc_jobs::ports::quota::QuotaRegister;
 use br_util_axum_readiness::{ReadinessHandle, readiness_route};
 use br_util_nats_fabric::{Fabric, NatsAuth};
 use br_util_observability::{http_metrics_layer, init_metrics, liveness_route, metrics_route};
@@ -100,6 +102,8 @@ async fn boot(
     .await?;
     channels.verify_declared_streams().await?;
     bus::verify_durables(&fabric).await?;
+    let blocked_users = quota::bind(channels.context(), settings.quota).await?;
+    quota::offer::publish(&fabric, settings.quota).await?;
 
     let supervisor = Supervisor::new(readiness.clone(), settings.restart_policy);
     let catalog = Arc::new(PublishedRunnerTypeCatalog::open(&fabric, supervisor.clone()).await?);
@@ -118,6 +122,12 @@ async fn boot(
         dispatch_modes,
         claims: settings.claims,
         waiters: Arc::default(),
+        quota: app::quota::QuotaGate {
+            enforcement: settings.quota,
+            register: blocked_users
+                .clone()
+                .map(|blocked| Arc::new(blocked) as Arc<dyn QuotaRegister>),
+        },
     });
     app::runner_type_catalog::reconcile(&jobs).await?;
     app::backstop::repair_every_access_path(&jobs).await?;
@@ -132,6 +142,11 @@ async fn boot(
         &hub,
         pool,
     );
+    if settings.quota.cancels_running_work()
+        && let Some(blocked) = blocked_users
+    {
+        tasks::spawn_quota_watch(&supervisor, blocked, &jobs);
+    }
 
     let _ = schema.set(edge::build_schema(edge::state::EdgeState {
         store,

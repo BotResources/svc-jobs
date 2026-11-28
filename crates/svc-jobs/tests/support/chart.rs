@@ -1,7 +1,8 @@
 use std::path::Path;
 use std::process::Command;
 
-pub fn rendered_integer_env() -> Vec<(String, String)> {
+/// Every `JOBS_*` setting the chart renders by default, quota's included.
+pub fn rendered_jobs_env() -> Vec<(String, String)> {
     let chart = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../charts/br-svc-jobs");
     let output = Command::new("helm")
         .arg("template")

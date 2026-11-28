@@ -27,6 +27,7 @@ pub fn refusal_ends_the_wake(refusal: &JobsError) -> bool {
             | JobsError::ParentJobUnknown { .. }
             | JobsError::TreeScrubbed
             | JobsError::RequestDataErased
+            | JobsError::QuotaExhausted { .. }
     )
 }
 

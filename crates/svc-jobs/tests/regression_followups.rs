@@ -133,7 +133,10 @@ async fn cancel(fixture: &Fixture, job: &Job, originating_job_id: JobId) {
     let result = job
         .cancel(CancelJob {
             resolution_id: ResolutionId::new(Uuid::now_v7()).expect("a v7 resolution id"),
-            requester: CancelRequester::Cascade { originating_job_id },
+            requester: CancelRequester::Cascade {
+                originating_job_id,
+                cause: None,
+            },
         })
         .expect("a queued job cancels");
     commit(

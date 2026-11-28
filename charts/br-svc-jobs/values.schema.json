@@ -147,6 +147,23 @@
           ]
         }
       }
+    },
+    "quota": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "enforcement": {
+          "type": "string",
+          "enum": [
+            "STOP_NEW_TOP_JOBS",
+            "STOP_NEW_JOBS",
+            "STOP_AND_CANCEL"
+          ]
+        }
+      }
     }
   }
 }

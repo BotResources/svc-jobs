@@ -183,6 +183,9 @@ fn a_restart_that_is_refused_for_good_ends_its_wake_and_any_other_error_keeps_it
         },
         JobsError::TreeScrubbed,
         JobsError::RequestDataErased,
+        JobsError::QuotaExhausted {
+            blocked_until: ts(60),
+        },
     ];
     for refusal in ends {
         assert!(refusal_ends_the_wake(&refusal), "{refusal:?}");

@@ -34,6 +34,7 @@ mod tests {
     use crate::domain::mail::delivery::{
         AddressStanding, HeldAddress, Recipient, RecipientKind, decide_deliveries,
     };
+    use crate::domain::quota::{RefusedPlaces, TreePlace};
     use crate::fixtures::{job_id, run_id};
     use uuid::Uuid;
 
@@ -53,6 +54,8 @@ mod tests {
         runner_type_retired: false,
         parent_job_terminal: false,
         restart_job_live: false,
+        quota: RefusedPlaces::NONE,
+        place: TreePlace::Top,
     };
 
     fn sent_starts_a_restart(entry: &DirectoryEntry, obstacles: RestartObstacles) -> bool {
@@ -82,6 +85,8 @@ mod tests {
                         runner_type_retired: bits & 1 != 0,
                         parent_job_terminal: bits & 2 != 0,
                         restart_job_live: bits & 4 != 0,
+                        quota: RefusedPlaces::NONE,
+                        place: TreePlace::Top,
                     };
                     let entry = entry(state, declares, holds);
                     let listed = entry.restartable_now(obstacles) == Some(true);

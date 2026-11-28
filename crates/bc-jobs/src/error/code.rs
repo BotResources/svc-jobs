@@ -26,6 +26,7 @@ impl JobsError {
             Self::JobAlreadyDeleted => "job_already_deleted",
             Self::TreeScrubbed => "tree_scrubbed",
             Self::RequestDataErased => "request_data_erased",
+            Self::QuotaExhausted { .. } => "quota_exhausted",
             Self::JobNotFailed { .. } => "job_not_failed",
             Self::JobNotInProgress { .. } => "job_not_in_progress",
             Self::NotOwner => "not_owner",

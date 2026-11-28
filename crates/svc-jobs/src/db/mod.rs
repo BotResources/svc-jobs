@@ -26,6 +26,7 @@ pub mod notice_target;
 pub mod notify;
 pub mod partitions;
 pub mod priority;
+pub mod quota;
 pub mod reach;
 pub mod removal;
 pub mod restart;

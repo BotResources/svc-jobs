@@ -45,6 +45,18 @@ retention:
   days: 30
   cancelledDays: 0
 
+# Quota enforcement (JOBS_QUOTA_ENABLED, JOBS_QUOTA_ENFORCEMENT). Off by
+# default: svc-jobs then neither binds nor reads the JOBS_QUOTA_BLOCKED bucket,
+# which a deployment without a quota service need not declare. On, the bucket
+# must be declared before the pod starts, or svc-jobs does not start.
+# enforcement: STOP_NEW_TOP_JOBS (a blocked user's new Job with no parent is
+# refused), STOP_NEW_JOBS (their child Jobs too) or STOP_AND_CANCEL (as
+# STOP_NEW_JOBS, and their non-terminal Jobs are cancelled when they become
+# blocked).
+quota:
+  enabled: false
+  enforcement: STOP_NEW_TOP_JOBS
+
 extraEnv: []
 
 logLevel: "info"

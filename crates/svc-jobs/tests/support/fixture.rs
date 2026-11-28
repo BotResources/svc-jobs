@@ -33,6 +33,8 @@ pub struct Knobs {
     pub retention_days: Option<String>,
     pub cancelled_retention_days: Option<String>,
     pub chart_env: Vec<(String, String)>,
+    /// Declares the blocked users bucket before the service boots.
+    pub quota_bucket: bool,
 }
 
 impl Default for Knobs {
@@ -56,6 +58,7 @@ impl Default for Knobs {
             retention_days: None,
             cancelled_retention_days: None,
             chart_env: Vec::new(),
+            quota_bucket: false,
         }
     }
 }
@@ -111,6 +114,9 @@ impl JobsFixture {
             .await;
         let nats = TestNats::setup_on(&fabric.url()).await;
         infra::provision_runner_transport(&nats, knobs.presence_ttl).await;
+        if knobs.quota_bucket {
+            super::quota::declare_bucket(&nats).await;
+        }
 
         let mut instances = Vec::new();
         let mut urls = Vec::new();
@@ -219,6 +225,29 @@ impl JobsFixture {
         let (service, url) = spawn_instance(db, &fabric.url(), knobs).await;
         self.instances.insert(0, service);
         self.urls.insert(0, url);
+    }
+
+    /// Stops every instance; `start_again` boots one on the same database
+    /// and bus.
+    pub async fn stop_all(&mut self) {
+        for instance in std::mem::take(&mut self.instances) {
+            instance.shutdown().await;
+        }
+        self.urls.clear();
+    }
+
+    pub async fn start_again(&mut self, knobs: &Knobs) {
+        let db = self
+            .db
+            .as_ref()
+            .expect("the database is live until shutdown");
+        let fabric = self
+            .fabric
+            .as_ref()
+            .expect("the fabric is live until shutdown");
+        let (service, url) = spawn_instance(db, &fabric.url(), knobs).await;
+        self.instances.push(service);
+        self.urls.push(url);
     }
 
     pub async fn shutdown(mut self) {

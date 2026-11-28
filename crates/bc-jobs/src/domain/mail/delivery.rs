@@ -39,17 +39,35 @@ pub struct Recipient {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RestartRefusal {
+    TypeRetired,
+    QuotaExhausted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RefusedRestart {
     pub address: AgentId,
+    pub reason: RestartRefusal,
 }
 
 impl RefusedRestart {
     pub fn code(&self) -> &'static str {
-        "restart_refused_type_retired"
+        match self.reason {
+            RestartRefusal::TypeRetired => "restart_refused_type_retired",
+            RestartRefusal::QuotaExhausted => "quota_exhausted",
+        }
     }
 
     pub fn message(&self) -> &'static str {
-        "The agent restarts on a retired runner type: the mail stays unread at this address."
+        match self.reason {
+            RestartRefusal::TypeRetired => {
+                "The agent restarts on a retired runner type: the mail stays unread at this address."
+            }
+            RestartRefusal::QuotaExhausted => {
+                "The user this work runs for has used up their quota: the agent does not \
+                 restart and the mail stays unread at this address."
+            }
+        }
     }
 }
 
@@ -116,14 +134,25 @@ fn decide_one(
         RestartStanding::NoSavedState | RestartStanding::ParentJobTerminal => {
             Err(BadAddressReason::RecipientCannotRestart)
         }
-        RestartStanding::TypeRetired => {
-            let refused = (recipient.kind == RecipientKind::Direct).then_some(RefusedRestart {
-                address: recipient.address,
-            });
-            Ok(delivery(false, false, refused))
-        }
+        RestartStanding::TypeRetired => Ok(delivery(
+            false,
+            false,
+            refused(recipient, RestartRefusal::TypeRetired),
+        )),
+        RestartStanding::QuotaExhausted => Ok(delivery(
+            false,
+            false,
+            refused(recipient, RestartRefusal::QuotaExhausted),
+        )),
         RestartStanding::Allowed => Ok(delivery(false, true, None)),
     }
+}
+
+fn refused(recipient: &Recipient, reason: RestartRefusal) -> Option<RefusedRestart> {
+    (recipient.kind == RecipientKind::Direct).then_some(RefusedRestart {
+        address: recipient.address,
+        reason,
+    })
 }
 
 #[cfg(test)]

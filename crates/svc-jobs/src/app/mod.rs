@@ -19,6 +19,7 @@ pub mod logs;
 pub mod own_jobs;
 pub mod presence;
 pub mod priority;
+pub mod quota;
 pub mod reclaim;
 pub mod reconcile;
 pub mod resolve;
@@ -48,6 +49,7 @@ use bc_jobs::domain::actions::fleet::RetirementWindow;
 use bc_jobs::domain::ids::JobId;
 use bc_jobs::domain::job::Job;
 use bc_jobs::domain::policy::{RetryPolicy, ServiceLimits};
+use bc_jobs::domain::quota::StopCause;
 use bc_jobs::event::job::JobEvent;
 use bc_jobs::ports::environment::{Clock, IdFactory, JitterSource};
 use bc_jobs::ports::fleet::{DispatchModeOfferWriter, RunnerTypeCatalogWriter};
@@ -76,6 +78,7 @@ pub struct Jobs {
     pub dispatch_modes: Arc<dyn DispatchModeOfferWriter>,
     pub claims: ClaimSettings,
     pub waiters: Arc<claim_waiters::ClaimWaiters>,
+    pub quota: quota::QuotaGate,
 }
 
 pub fn service_metadata() -> EventMetadata {
@@ -187,7 +190,7 @@ impl Jobs {
                 },
                 JobEvent::RunCancellationRequested(fact) => {
                     self.transport
-                        .request_stop(fact.run_id, &fact.reason_code)
+                        .request_stop(fact.run_id, StopCause::of_reason(&fact.reason_code))
                         .await
                 }
                 JobEvent::RunCancelled(fact) => {

@@ -73,6 +73,9 @@ pub enum JobsError {
     JobAlreadyDeleted,
     TreeScrubbed,
     RequestDataErased,
+    QuotaExhausted {
+        blocked_until: DateTime<Utc>,
+    },
     JobNotFailed {
         status: &'static str,
     },

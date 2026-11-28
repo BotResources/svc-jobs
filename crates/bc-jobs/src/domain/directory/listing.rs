@@ -1,6 +1,7 @@
 use crate::domain::directory::{AgentId, AgentState};
 use crate::domain::ids::RunId;
 use crate::domain::keys::RunnerTypeKey;
+use crate::domain::quota::{RefusedPlaces, TreePlace};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirectoryEntry {
@@ -18,6 +19,13 @@ pub struct RestartObstacles {
     pub runner_type_retired: bool,
     pub parent_job_terminal: bool,
     pub restart_job_live: bool,
+    /// Where quota refuses a new Job for the user of the Tree, now. Only the
+    /// sending of a mail knows it; every other reader leaves it at `NONE`, and
+    /// the restart Job itself meets the same decision when it is created.
+    pub quota: RefusedPlaces,
+    /// Where the restart Job would stand: a Job with no parent when the Job of
+    /// the agent's Run is its own parent.
+    pub place: TreePlace,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +35,7 @@ pub enum RestartStanding {
     ParentJobTerminal,
     RestartInFlight,
     TypeRetired,
+    QuotaExhausted,
     Allowed,
 }
 
@@ -61,6 +70,9 @@ impl DirectoryEntry {
             }
             AgentState::Finished if obstacles.restart_job_live => RestartStanding::RestartInFlight,
             AgentState::Finished if obstacles.runner_type_retired => RestartStanding::TypeRetired,
+            AgentState::Finished if obstacles.quota.refuses(obstacles.place) => {
+                RestartStanding::QuotaExhausted
+            }
             AgentState::Finished => RestartStanding::Allowed,
         }
     }
@@ -95,6 +107,8 @@ mod tests {
         runner_type_retired: false,
         parent_job_terminal: false,
         restart_job_live: false,
+        quota: RefusedPlaces::NONE,
+        place: TreePlace::Top,
     };
 
     #[test]
@@ -163,6 +177,8 @@ mod tests {
             runner_type_retired: true,
             parent_job_terminal: true,
             restart_job_live: true,
+            quota: RefusedPlaces::NONE,
+            place: TreePlace::Top,
         };
         let without_saved_state = entry(AgentState::Finished, true, false);
         assert_eq!(

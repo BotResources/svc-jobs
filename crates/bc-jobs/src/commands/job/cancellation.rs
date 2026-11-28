@@ -5,6 +5,7 @@ use crate::domain::job::Job;
 use crate::domain::job::resolution::JobResolutionKind;
 use crate::domain::keys::ReasonCode;
 use crate::domain::ownership::CancelRequester;
+use crate::domain::quota::{QUOTA_CANCEL_REASON, StopCause};
 use crate::domain::references::KnownUser;
 use crate::domain::run::Run;
 use crate::error::JobsError;
@@ -21,18 +22,25 @@ impl CancelRequester {
     fn known_user(&self) -> Option<&KnownUser> {
         match self {
             Self::Administrator(user) | Self::User(user) => Some(user),
-            Self::Owner(_) | Self::Declarant | Self::Cascade { .. } | Self::Caller { .. } => None,
+            Self::Owner(_)
+            | Self::Declarant
+            | Self::Cascade { .. }
+            | Self::Caller { .. }
+            | Self::Quota => None,
         }
     }
 
     fn originating_job_id(&self) -> Option<JobId> {
         match self {
-            Self::Cascade { originating_job_id } => Some(*originating_job_id),
+            Self::Cascade {
+                originating_job_id, ..
+            } => Some(*originating_job_id),
             Self::Administrator(_)
             | Self::User(_)
             | Self::Owner(_)
             | Self::Declarant
-            | Self::Caller { .. } => None,
+            | Self::Caller { .. }
+            | Self::Quota => None,
         }
     }
 }
@@ -58,8 +66,12 @@ impl Job {
         command
             .requester
             .guard_may_cancel(self.requester(), self.triggered_by())?;
+        let reason_code = match command.requester.stop_cause() {
+            Some(StopCause::QuotaExhausted) => QUOTA_CANCEL_REASON,
+            None => CANCELLED_BY_JOB,
+        };
         let withdrawal = RunWithdrawal {
-            reason_code: ReasonCode::new(CANCELLED_BY_JOB)?,
+            reason_code: ReasonCode::new(reason_code)?,
             requested_by: command.requester.known_user().cloned(),
             originating_job_id: command.requester.originating_job_id(),
         };
@@ -75,6 +87,9 @@ impl Job {
         Ok(result)
     }
 }
+
+#[cfg(test)]
+mod quota_tests;
 
 #[cfg(test)]
 mod tests {
@@ -100,6 +115,7 @@ mod tests {
                 resolution_id: resolution_id(),
                 requester: CancelRequester::Cascade {
                     originating_job_id: job_id(),
+                    cause: None,
                 },
             })
             .unwrap();
@@ -171,6 +187,7 @@ mod tests {
                 resolution_id: resolution_id(),
                 requester: CancelRequester::Cascade {
                     originating_job_id: ancestor,
+                    cause: None,
                 },
             })
             .unwrap();

@@ -25,6 +25,9 @@ pub fn plain_message(reason_code: &str) -> String {
         "runner_not_working_the_job" => "Only the runner that works the job may cancel it.",
         "job_unknown" => "The job does not exist.",
         "job_terminal" => "The job has already ended.",
+        "quota_exhausted" => {
+            "The user this work runs for has used up their quota until the next reset."
+        }
         _ => "The command was refused.",
     };
     words.to_owned()

@@ -8,6 +8,35 @@ The version in [`Cargo.toml`](Cargo.toml) is the source of truth; release
 headings are plain `## x.y.z` (the `0.0.0-dev` placeholder maps to
 `## Unreleased`).
 
+## 0.13.0 - 2026-11-28
+
+### Added
+
+- `domain::quota`: `QuotaMode` (`StopNewTopJobs`, `StopNewJobs`,
+  `StopAndCancel`, `from_setting`), `QuotaEnforcement` (`on`, `off`),
+  `QuotaStanding` (`Unlisted`, `Listed { blocked_until }`, `Unreadable`),
+  `TreePlace` (`Top`, `Child`) and `RefusedPlaces`. The one quota decision is
+  `QuotaEnforcement::refused_places`; `RefusedPlaces::guard_admits` refuses
+  with `JobsError::QuotaExhausted { blocked_until }` (`quota_exhausted`), and
+  `QuotaEnforcement::cancels_work_of` says when an entry cancels a user's work.
+- `domain::quota::StopCause` and `QUOTA_CANCEL_REASON`: the stop request of a
+  Run that a quota cancel reaches records the reason `quota_exhausted`, which
+  is the cause `QuotaExhausted`.
+- `CancelRequester::Quota`, `CancelRequester::stop_cause` and
+  `CancelRequester::cascading_from`.
+- `ports::quota::QuotaRegister`: the blocked users bucket, read for one user.
+- `RestartObstacles` gains `quota` and `place`; `RestartStanding::QuotaExhausted`;
+  `RefusedRestart` gains `reason: RestartRefusal` (`TypeRetired`,
+  `QuotaExhausted`, the latter with the code `quota_exhausted`).
+- `SendMail` gains `quota: RefusedPlaces`.
+
+### Changed
+
+- `CancelRequester::Cascade` gains `cause: Option<StopCause>`.
+- `RunnerTransport::request_stop` takes an `Option<StopCause>` instead of the
+  reason code.
+- `refusal_ends_the_wake` ends the wake on `QuotaExhausted`.
+
 ## 0.12.0 - 2026-11-17
 
 ### Added

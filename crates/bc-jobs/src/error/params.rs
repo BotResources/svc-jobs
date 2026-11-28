@@ -107,6 +107,7 @@ impl JobsError {
                 max_attempts,
             } => json!({ "attempts": attempts, "maxAttempts": max_attempts }),
             Self::RetryNotDue { due_at } => json!({ "dueAt": due_at }),
+            Self::QuotaExhausted { blocked_until } => json!({ "blockedUntil": blocked_until }),
             Self::DuplicatePlanStepIndex { step_index } => json!({ "stepIndex": step_index }),
             Self::InstanceNotLive { instance_key }
             | Self::InstanceUnknown { instance_key }
