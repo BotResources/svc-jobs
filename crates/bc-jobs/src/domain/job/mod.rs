@@ -13,6 +13,7 @@ use chrono::{DateTime, Utc};
 
 use crate::domain::attempts::MaxAttempts;
 use crate::domain::config::RunnerConfig;
+use crate::domain::context::JobContext;
 use crate::domain::ids::{JobId, RunId, SourceEntityId};
 use crate::domain::job::parts::{JobDeletion, ManualRetryRecord};
 use crate::domain::job::resolution::JobResolution;
@@ -47,6 +48,7 @@ pub struct JobState {
     pub initial_job_id: Option<JobId>,
     pub requester: Requester,
     pub passport: Option<JobPassport>,
+    pub context: JobContext,
     pub payload: Option<JobPayload>,
     pub call: Option<JobCall>,
     pub restart_of_run_id: Option<RunId>,
@@ -75,6 +77,7 @@ pub struct Job {
     initial_job_id: JobId,
     requester: Requester,
     passport: Option<JobPassport>,
+    context: JobContext,
     payload: Option<JobPayload>,
     call: Option<JobCall>,
     restart_of_run_id: Option<RunId>,
@@ -152,7 +155,10 @@ impl Job {
             return Err(corrupt("resolution_names_a_foreign_run"));
         }
         if state.content_erased_at.is_some()
-            && (state.config.is_some() || state.passport.is_some() || state.payload.is_some())
+            && (state.config.is_some()
+                || state.passport.is_some()
+                || !state.context.is_empty()
+                || state.payload.is_some())
         {
             return Err(corrupt("erased_job_holds_request_data"));
         }
@@ -197,6 +203,7 @@ impl Job {
             initial_job_id,
             requester: state.requester,
             passport: state.passport,
+            context: state.context,
             payload: state.payload,
             call: state.call,
             restart_of_run_id: state.restart_of_run_id,

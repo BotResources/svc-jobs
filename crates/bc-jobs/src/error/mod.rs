@@ -102,6 +102,18 @@ pub enum JobsError {
         size: usize,
         maximum: usize,
     },
+    ContextConflict {
+        key: String,
+    },
+    InvalidContext {
+        rule: crate::domain::context::ContextRule,
+    },
+    ContextTooLarge {
+        keys: usize,
+        bytes: usize,
+        max_keys: usize,
+        max_bytes: usize,
+    },
     NotPlatformAdministrator,
     NotSuperUser,
     NotActiveHuman,

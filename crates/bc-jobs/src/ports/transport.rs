@@ -4,6 +4,7 @@ use async_trait::async_trait;
 
 use crate::domain::attempts::AttemptNumber;
 use crate::domain::config::RunnerConfig;
+use crate::domain::context::JobContext;
 use crate::domain::ids::{JobId, RunId};
 use crate::domain::job::{Job, JobCall};
 use crate::domain::keys::{InstanceKey, RunnerTypeKey};
@@ -25,6 +26,7 @@ pub struct RunTrigger {
     pub parent_job_id: JobId,
     pub initial_job_id: JobId,
     pub passport: JobPassport,
+    pub context: JobContext,
     pub payload: Option<JobPayload>,
     pub call: Option<JobCall>,
     pub restart_of_run_id: Option<RunId>,
@@ -43,6 +45,7 @@ impl RunTrigger {
             parent_job_id: job.wire_parent_job_id(),
             initial_job_id: job.initial_job_id(),
             passport,
+            context: job.context().clone(),
             payload: job.payload().cloned(),
             call: job.call().copied(),
             restart_of_run_id: job.restart_of_run_id(),
@@ -54,6 +57,33 @@ impl RunTrigger {
 pub struct AnnouncedInstance {
     pub runner_type: RunnerTypeKey,
     pub instance_key: InstanceKey,
+}
+
+/// The wire version a trigger is published in. Version 3 carries the context;
+/// version 2 does not. A runner type gets version 2 until Jobs sees, on the
+/// trigger stream, a consumer of its version 3 triggers, and version 3 from
+/// then on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TriggerWire {
+    V2,
+    V3,
+}
+
+impl TriggerWire {
+    pub fn version(self) -> i16 {
+        match self {
+            Self::V2 => 2,
+            Self::V3 => 3,
+        }
+    }
+
+    pub fn of_version(version: i16) -> Option<Self> {
+        match version {
+            2 => Some(Self::V2),
+            3 => Some(Self::V3),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -71,7 +101,11 @@ impl TriggerSequence {
 
 #[async_trait]
 pub trait RunnerTransport: Send + Sync {
-    async fn dispatch(&self, trigger: &RunTrigger) -> Result<TriggerSequence, PortError>;
+    async fn dispatch(
+        &self,
+        trigger: &RunTrigger,
+        wire: TriggerWire,
+    ) -> Result<TriggerSequence, PortError>;
 
     async fn request_stop(&self, run_id: RunId, cause: Option<StopCause>) -> Result<(), PortError>;
 
@@ -81,7 +115,12 @@ pub trait RunnerTransport: Send + Sync {
         &self,
         run_id: RunId,
         runner_type: &RunnerTypeKey,
+        wire: TriggerWire,
     ) -> Result<(), PortError>;
+
+    /// The keys of the runner types a consumer on the trigger stream reads the
+    /// version 3 triggers of.
+    async fn runner_types_reading_v3_triggers(&self) -> Result<HashSet<String>, PortError>;
 
     async fn announced_instances(&self) -> Result<HashSet<AnnouncedInstance>, PortError>;
 

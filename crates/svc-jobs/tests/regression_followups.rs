@@ -114,6 +114,7 @@ async fn a_queued_job(fixture: &Fixture, parent: Option<&Job>) -> Job {
         initial_job_id: None,
         requester: bc_jobs::domain::requester::Requester::Service(None),
         passport: Some(support::contention::service_passport()),
+        context: None,
         payload: None,
         call: None,
     };

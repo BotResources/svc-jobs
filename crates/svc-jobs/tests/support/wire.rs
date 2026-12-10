@@ -48,6 +48,7 @@ pub const VERB_FAIL: &str = "fail";
 pub const CONTRACT_V1: u8 = 1;
 pub const CONTRACT_V2: u8 = 2;
 pub const CONTRACT_V3: u8 = 3;
+pub const CONTRACT_V4: u8 = 4;
 
 pub const ACTION_CANCEL: &str = "cancel";
 pub const ACTION_MANUAL_RETRY: &str = "manual_retry";
@@ -178,6 +179,10 @@ pub fn runner_type_catalog_key(runner_type: &str) -> String {
 
 pub fn trigger_subject(runner_type: &str) -> String {
     format!("jobs.trigger.v2.{runner_type}")
+}
+
+pub fn trigger_v3_subject(runner_type: &str) -> String {
+    format!("jobs.trigger.v3.{runner_type}")
 }
 
 pub fn status_subject(runner_type: &str, fact: &str) -> String {

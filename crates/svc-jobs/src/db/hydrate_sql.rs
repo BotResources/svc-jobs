@@ -10,6 +10,7 @@ pub(super) fn jobs_sql() -> String {
      j.forced_priority::smallint AS forced_priority, \
      parent_rt.type_key AS parent_runner_type, \
      ({root})::uuid AS root_job_id, j.requester, j.passport, j.payload, j.call, j.content_erased_at, \
+     CASE WHEN j.content_erased_at IS NULL THEN j.context ELSE '{{}}'::jsonb END AS context, \
      EXISTS (SELECT 1 FROM tree_scrubs ts WHERE ts.initial_job_id = ({root})::uuid) \
          AS tree_scrubbed, \
      ro.restarts_run_id::uuid AS restart_of_run_id \

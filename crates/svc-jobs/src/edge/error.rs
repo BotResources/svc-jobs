@@ -52,6 +52,9 @@ pub fn of_domain(error: &JobsError) -> EdgeError {
         | JobsError::CallerAddressNotHeld
         | JobsError::CallerAddressNotOfRun
         | JobsError::PayloadTooLarge { .. }
+        | JobsError::ContextConflict { .. }
+        | JobsError::InvalidContext { .. }
+        | JobsError::ContextTooLarge { .. }
         | JobsError::PayloadNotUploaded
         | JobsError::PayloadUploaderMismatch
         | JobsError::ActingRunMissing

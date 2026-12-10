@@ -86,12 +86,24 @@ impl DueWorkReader for PgStore {
         &self,
         cutoff: DateTime<Utc>,
     ) -> Result<Vec<Job>, PortError> {
+        // A trigger no runner reads any more: its type was switched to
+        // CLAIM, or it was published in version 2 before Jobs moved its type
+        // to version 3 (a trigger never recorded counts as version 2 when it
+        // was dispatched before that moment).
         let sql = format!(
-            "SELECT DISTINCT u.job_id::uuid AS id FROM unstarted_pushed_runs u \
+            "SELECT u.job_id::uuid AS id FROM unstarted_pushed_runs u \
              JOIN registered_runner_types reg ON reg.runner_type_id = u.runner_type_id \
                 AND reg.dispatch_mode = 'CLAIM' \
              WHERE greatest(u.dispatched_at, \
                     coalesce(reg.dispatch_mode_since, reg.registered_at)) < $1 \
+             UNION \
+             SELECT u.job_id::uuid AS id FROM unstarted_pushed_runs u \
+             JOIN runner_types rt ON rt.id = u.runner_type_id \
+             JOIN trigger_v3_runner_types v3 ON v3.type_key = rt.type_key \
+             LEFT JOIN run_triggers t ON t.run_id = u.run_id \
+             WHERE coalesce(t.wire_version, \
+                    CASE WHEN u.dispatched_at < v3.observed_at THEN 2 ELSE 3 END) = 2 \
+               AND greatest(u.dispatched_at, v3.observed_at) < $1 \
              LIMIT {DUE_WORK_BATCH}"
         );
         let ids = self.ids(&sql, cutoff).await?;

@@ -42,6 +42,10 @@ pub fn cmd_job_create_v3_coords() -> Result<CommandCoords, CoordError> {
     command("job", "create", 3)
 }
 
+pub fn cmd_job_create_v4_coords() -> Result<CommandCoords, CoordError> {
+    command("job", "create", 4)
+}
+
 pub fn cmd_job_fail_v1_coords() -> Result<CommandCoords, CoordError> {
     command("job", "fail", 1)
 }

@@ -17,6 +17,9 @@ pub struct FakeRunner<'a> {
     pub(super) capacity: Arc<Mutex<u32>>,
     pub(super) heartbeat: Option<JoinHandle<()>>,
     pub(super) cursor: u64,
+    /// The wire version of the triggers this instance reads: 2 until it
+    /// reads the version 3 triggers of its type.
+    pub trigger_version: u8,
 }
 
 impl<'a> FakeRunner<'a> {
@@ -30,6 +33,7 @@ impl<'a> FakeRunner<'a> {
             capacity: Arc::new(Mutex::new(1)),
             heartbeat: None,
             cursor: 1,
+            trigger_version: 2,
         }
     }
 

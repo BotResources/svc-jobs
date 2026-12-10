@@ -74,6 +74,10 @@ fn every_coordinate_renders_its_declared_subject() {
         CMD_JOB_CREATE_V3
     );
     assert_eq!(
+        rendered_command(&cmd_job_create_v4_coords().unwrap()),
+        CMD_JOB_CREATE_V4
+    );
+    assert_eq!(
         rendered_command(&cmd_job_cancel_v3_coords().unwrap()),
         CMD_JOB_CANCEL_V3
     );
@@ -149,7 +153,7 @@ fn the_doorbell_of_version_two_is_an_event_of_the_run_aggregate() {
 }
 
 #[test]
-fn twelve_commands_and_twenty_events_each_have_a_builder_and_only_the_doorbells_are_of_the_run() {
+fn thirteen_commands_and_twenty_events_each_have_a_builder_and_only_the_doorbells_are_of_the_run() {
     let commands = [
         cmd_job_cancel_v1_coords(),
         cmd_job_cancel_v2_coords(),
@@ -157,6 +161,7 @@ fn twelve_commands_and_twenty_events_each_have_a_builder_and_only_the_doorbells_
         cmd_job_create_v1_coords(),
         cmd_job_create_v2_coords(),
         cmd_job_create_v3_coords(),
+        cmd_job_create_v4_coords(),
         cmd_job_fail_v1_coords(),
         cmd_job_fail_v2_coords(),
         cmd_job_fail_v3_coords(),
@@ -197,7 +202,7 @@ fn twelve_commands_and_twenty_events_each_have_a_builder_and_only_the_doorbells_
     let mut all: Vec<&String> = command_subjects.iter().chain(&event_subjects).collect();
     all.sort_unstable();
     all.dedup();
-    assert_eq!(all.len(), 32);
+    assert_eq!(all.len(), 33);
     for subject in &event_subjects {
         let aggregate = subject.split('.').nth(3).unwrap();
         let of_the_run = subject.contains(".item_arrived.");

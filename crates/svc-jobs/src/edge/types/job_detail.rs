@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use async_graphql::{Json, Object};
@@ -57,6 +58,12 @@ impl GqlJobDetail {
 
     async fn passport(&self) -> Option<GqlJobPassport> {
         origin::passport_of(&self.job)
+    }
+
+    /// The context of the Job: a map of text keys to text values, ids only.
+    /// Empty when the Job has none, or once its content is erased.
+    async fn context(&self) -> Json<BTreeMap<String, String>> {
+        Json(self.job.context().entries().clone())
     }
 
     async fn requester(&self) -> GqlJobRequester {

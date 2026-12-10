@@ -39,6 +39,9 @@ pub const REASON_CALLER_ADDRESS_NOT_HELD: &str = "caller_address_not_held";
 pub const REASON_CALLER_ADDRESS_NOT_OF_RUN: &str = "caller_address_not_of_run";
 pub const REASON_MAX_ATTEMPTS_ABOVE_CEILING: &str = "max_attempts_above_ceiling";
 pub const REASON_QUOTA_EXHAUSTED: &str = "quota_exhausted";
+pub const REASON_CONTEXT_CONFLICT: &str = "context_conflict";
+pub const REASON_INVALID_CONTEXT: &str = "invalid_context";
+pub const REASON_CONTEXT_TOO_LARGE: &str = "context_too_large";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE")]

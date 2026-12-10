@@ -4,6 +4,9 @@ use bc_jobs::domain::job::Job;
 use bc_jobs::domain::run::Run;
 use bc_jobs::ports::fleet::FleetReader;
 use bc_jobs::ports::job::DueWorkReader;
+use bc_jobs::ports::transport::TriggerWire;
+use bc_jobs::ports::trigger_ledger::TriggerLedger;
+use chrono::{DateTime, Utc};
 
 use super::each::each_loaded_job;
 use crate::app::write::JobChange;
@@ -82,14 +85,18 @@ pub(super) async fn reclaim_stranded_triggers(jobs: &Jobs) -> Result<(), Service
             let Some(run) = job.active_run() else {
                 return Ok(());
             };
-            let Some(runner_type) = FleetReader::load(&jobs.store, job.runner_type()).await? else {
-                return Ok(());
+            let claimed_since = FleetReader::load(&jobs.store, job.runner_type())
+                .await?
+                .and_then(|runner_type| runner_type.claimed_since());
+            let unreachable_since = match claimed_since {
+                Some(since) => Some(since),
+                None => v2_trigger_unread_since(jobs, &job, run).await?,
             };
             let command = WithdrawStrandedTrigger {
                 run_id: run.id(),
                 at: now,
             };
-            match job.withdraw_stranded_trigger(command, runner_type.claimed_since(), delay) {
+            match job.withdraw_stranded_trigger(command, unreachable_since, delay) {
                 Err(refusal) => {
                     tracing::debug!(
                         job_id = %job.id().as_uuid(),
@@ -103,6 +110,25 @@ pub(super) async fn reclaim_stranded_triggers(jobs: &Jobs) -> Result<(), Service
         },
     )
     .await
+}
+
+/// When the trigger of version 2 of `run` stopped being read: the moment Jobs
+/// moved its type to version 3, for a Run published in version 2 before it. A
+/// Run whose trigger was never recorded was published in version 2 when it
+/// was dispatched before that moment.
+async fn v2_trigger_unread_since(
+    jobs: &Jobs,
+    job: &Job,
+    run: &Run,
+) -> Result<Option<DateTime<Utc>>, ServiceError> {
+    let Some(v3_since) = jobs.store.trigger_v3_since(job.runner_type()).await? else {
+        return Ok(None);
+    };
+    let published_v2 = match TriggerLedger::trigger_wire_of(&jobs.store, run.id()).await? {
+        Some(wire) => wire == TriggerWire::V2,
+        None => run.dispatched_at() < v3_since,
+    };
+    Ok(published_v2.then_some(v3_since))
 }
 
 async fn settle_one(

@@ -5,6 +5,29 @@ here. This crate is the inter-BC contract: a breaking change here ripples to
 every consumer, so each version is deliberate. Release headings are plain
 `## x.y.z` — the release pipeline greps that exact form before tagging.
 
+## 0.10.0 - 2026-12-10
+
+Implements the context offers of Jobs 0.11.0. No subject, constant, type or field of
+contract-jobs 0.9.0 is removed or renamed.
+
+- `integration.cmd.jobs.job.create.v4`: `CMD_JOB_CREATE_V4`,
+  `cmd_job_create_v4_coords()`, `command_v4::CreateJobV4` (every field of
+  `CreateJobV3` at the same level, plus an optional `context`) and
+  `command_v4::CONTRACT_V4_SCHEMA_VERSION` (4).
+- `context::Context` (a map of text to text) and the limits Jobs applies to a
+  merged context: `CONTEXT_KEY_MAX_LEN`, `CONTEXT_VALUE_MAX_CHARS`,
+  `CONTEXT_MAX_KEYS`, `CONTEXT_MAX_BYTES`. The library does not check them.
+- `jobs.trigger.v3.{runner_type}`: `CMD_JOBS_TRIGGER_V3_RUNNER_TYPE`,
+  `runner_transport::trigger_v3_subject`, `runner::TriggerV3` (the fields of
+  `TriggerV2` plus `context`, always written, a missing one read as empty) and
+  `TriggerV3::without_context()`. `TRIGGER_FILTER` already covers it.
+- `jobs.claim.v3.{runner_type}`: `CMD_JOBS_CLAIM_V3_RUNNER_TYPE`,
+  `runner_transport::claim_v3_subject`, `runner::CLAIM_V3_FILTER`,
+  `runner::WIRE_VERSION_V3` (3), `runner::ClaimV3` (a missing `version` reads as
+  3) and `runner::ClaimReplyV3` with `served`, `empty`, `refused` and `busy`.
+- The creation refusals `REASON_CONTEXT_CONFLICT`, `REASON_INVALID_CONTEXT` and
+  `REASON_CONTEXT_TOO_LARGE`.
+
 ## 0.9.0 - 2026-11-28
 
 Implements the quota offers of Jobs 0.10.0. No subject, constant, type or field of

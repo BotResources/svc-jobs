@@ -35,6 +35,7 @@ fn queued() -> JobEvent {
         initial_job_id: None,
         requester: Requester::Service(None),
         passport: Some(service_passport()),
+        context: None,
         payload: None,
         call: None,
     };

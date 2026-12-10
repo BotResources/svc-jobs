@@ -238,12 +238,12 @@ impl Run {
         &self,
         now: DateTime<Utc>,
         delay: TimeDelta,
-        claimed_since: DateTime<Utc>,
+        unreachable_since: DateTime<Utc>,
     ) -> bool {
         self.reservation.is_none()
             && self.start.is_none()
             && self.terminal.is_none()
-            && now - self.dispatched_at.max(claimed_since) > delay
+            && now - self.dispatched_at.max(unreachable_since) > delay
     }
 
     pub fn counts_as_attempt(&self) -> bool {

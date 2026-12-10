@@ -13,6 +13,7 @@ mod each;
 mod erasure;
 pub mod observability;
 mod scrub;
+mod trigger_versions;
 
 const REPAIR_LOOKBACK: chrono::TimeDelta = chrono::TimeDelta::minutes(10);
 
@@ -51,6 +52,7 @@ enum Backstop {
     PresenceSessions,
     OutrunRuns,
     LostClaims,
+    TriggerVersions,
     StrandedTriggers,
     CancelledRequestData,
     AutoFinish,
@@ -62,11 +64,12 @@ enum Backstop {
 }
 
 impl Backstop {
-    const SWEEP: [Backstop; 12] = [
+    const SWEEP: [Backstop; 13] = [
         Backstop::AccessPaths,
         Backstop::PresenceSessions,
         Backstop::OutrunRuns,
         Backstop::LostClaims,
+        Backstop::TriggerVersions,
         Backstop::StrandedTriggers,
         Backstop::CancelledRequestData,
         Backstop::AutoFinish,
@@ -83,6 +86,9 @@ impl Backstop {
             Backstop::PresenceSessions => "reconciling the presence bucket with the open sessions",
             Backstop::OutrunRuns => "reclaiming the runs past their maximum duration",
             Backstop::LostClaims => "reclaiming the lost claims",
+            Backstop::TriggerVersions => {
+                "looking for the runner types that read the version 3 triggers"
+            }
             Backstop::StrandedTriggers => "withdrawing the stranded triggers",
             Backstop::CancelledRequestData => "erasing the request data of the cancelled Jobs",
             Backstop::AutoFinish => "finishing the called jobs that their caller forgot to finish",
@@ -109,6 +115,7 @@ impl Backstop {
             }),
             Backstop::OutrunRuns => Box::pin(reclaim_outrun_runs(jobs)),
             Backstop::LostClaims => Box::pin(reclaim_lost_claims(jobs)),
+            Backstop::TriggerVersions => Box::pin(trigger_versions::observe(jobs)),
             Backstop::StrandedTriggers => Box::pin(reclaim_stranded_triggers(jobs)),
             Backstop::CancelledRequestData => Box::pin(erasure::erase_cancelled_request_data(jobs)),
             Backstop::AutoFinish => Box::pin(auto_finish::finish_called_jobs(jobs)),

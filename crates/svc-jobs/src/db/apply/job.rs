@@ -33,12 +33,12 @@ pub async fn queued(
         "INSERT INTO jobs (id, runner_type_id, config, parent_job_id, predecessor_job_id, \
          triggered_by_id, producer_id, source_entity_id, max_attempts, created_at, \
          requested_priority, effective_priority, forced_priority, root_job_id, \
-         requester, passport, payload, call, parent_run_id) \
+         requester, passport, payload, call, parent_run_id, context) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, \
             coalesce($14, (SELECT {} FROM jobs p WHERE p.id = $4), $1), $15, $16, $17, $18, \
             coalesce( \
                 (SELECT r.id FROM runs r WHERE r.id = ($15::jsonb ->> 'Run')::uuid), \
-                (SELECT cr.run_id FROM current_runs cr WHERE cr.job_id = $4 LIMIT 1)))",
+                (SELECT cr.run_id FROM current_runs cr WHERE cr.job_id = $4 LIMIT 1)), $19)",
         crate::db::lineage::root_of("p"),
     );
     sqlx::query(&sql)
@@ -63,6 +63,11 @@ pub async fn queued(
         .bind(as_json(&fact.passport)?)
         .bind(as_json(&fact.payload)?)
         .bind(as_json(&fact.call)?)
+        .bind(
+            serde_json::to_value(&fact.context).map_err(|error| PortError::Unavailable {
+                detail: format!("the context of a Job does not serialize: {error}"),
+            })?,
+        )
         .execute(&mut *tx)
         .await
         .map_err(unavailable)?;

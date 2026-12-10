@@ -46,14 +46,15 @@ use std::sync::Arc;
 
 use bc_jobs::JobsError;
 use bc_jobs::domain::actions::fleet::RetirementWindow;
-use bc_jobs::domain::ids::JobId;
+use bc_jobs::domain::ids::{JobId, RunId};
 use bc_jobs::domain::job::Job;
 use bc_jobs::domain::policy::{RetryPolicy, ServiceLimits};
 use bc_jobs::event::job::JobEvent;
 use bc_jobs::ports::environment::{Clock, IdFactory, JitterSource};
 use bc_jobs::ports::fleet::{DispatchModeOfferWriter, RunnerTypeCatalogWriter};
 use bc_jobs::ports::job::JobReader;
-use bc_jobs::ports::transport::{RunTrigger, RunnerTransport};
+use bc_jobs::ports::transport::{RunTrigger, RunnerTransport, TriggerWire};
+use bc_jobs::ports::trigger_ledger::TriggerLedger;
 use br_core_events::{Actor, EventMetadata, ServiceAccountId};
 use uuid::Uuid;
 
@@ -156,6 +157,21 @@ impl Jobs {
         Ok(())
     }
 
+    /// Withdraws the trigger of a Run from the subject of the version it was
+    /// published in; a Run with no recorded trigger was published in version 2.
+    async fn withdraw_trigger(
+        &self,
+        job: &Job,
+        run_id: RunId,
+    ) -> Result<(), bc_jobs::ports::PortError> {
+        let wire = TriggerLedger::trigger_wire_of(&self.store, run_id)
+            .await?
+            .unwrap_or(TriggerWire::V2);
+        self.transport
+            .withdraw_trigger(run_id, job.runner_type(), wire)
+            .await
+    }
+
     pub fn retirement_window(&self) -> RetirementWindow {
         RetirementWindow {
             evaluated_at: self.clock.now(),
@@ -196,11 +212,7 @@ impl Jobs {
                         .find_run(fact.run_id)
                         .map(|run| run.is_held_by_an_instance())
                     {
-                        Ok(false) => {
-                            self.transport
-                                .withdraw_trigger(fact.run_id, job.runner_type())
-                                .await
-                        }
+                        Ok(false) => self.withdraw_trigger(job, fact.run_id).await,
                         _ => Ok(()),
                     }
                 }

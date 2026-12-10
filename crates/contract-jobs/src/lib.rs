@@ -1,6 +1,8 @@
 pub mod catalog;
 pub mod command;
 pub mod command_v3;
+pub mod command_v4;
+pub mod context;
 pub mod dispatch_mode;
 pub mod event;
 pub mod event_v2;
@@ -29,11 +31,14 @@ pub const CMD_JOB_FINISH_V1: &str = "integration.cmd.jobs.job.finish.v1";
 pub const CMD_JOB_FINISH_V2: &str = "integration.cmd.jobs.job.finish.v2";
 pub const CMD_JOB_CANCEL_V3: &str = "integration.cmd.jobs.job.cancel.v3";
 pub const CMD_JOB_CREATE_V3: &str = "integration.cmd.jobs.job.create.v3";
+pub const CMD_JOB_CREATE_V4: &str = "integration.cmd.jobs.job.create.v4";
 pub const CMD_JOB_FAIL_V3: &str = "integration.cmd.jobs.job.fail.v3";
 pub const CMD_JOB_FINISH_V3: &str = "integration.cmd.jobs.job.finish.v3";
 pub const CMD_JOBS_TRIGGER_RUNNER_TYPE: &str = "jobs.trigger.{runner_type}";
 pub const CMD_JOBS_TRIGGER_V2_RUNNER_TYPE: &str = "jobs.trigger.v2.{runner_type}";
+pub const CMD_JOBS_TRIGGER_V3_RUNNER_TYPE: &str = "jobs.trigger.v3.{runner_type}";
 pub const CMD_JOBS_CLAIM_V2_RUNNER_TYPE: &str = "jobs.claim.v2.{runner_type}";
+pub const CMD_JOBS_CLAIM_V3_RUNNER_TYPE: &str = "jobs.claim.v3.{runner_type}";
 pub const CMD_JOBS_CLAIM_RUNNER_TYPE: &str = "jobs.claim.{runner_type}";
 pub const CMD_JOBS_RUNNER_REGISTER_AGENTS_RUNNER_TYPE: &str =
     "jobs.runner.register_agents.{runner_type}";

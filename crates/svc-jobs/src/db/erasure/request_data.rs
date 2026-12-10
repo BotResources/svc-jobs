@@ -29,7 +29,7 @@ pub async fn erase_request_data(
 ) -> Result<(), PortError> {
     lock_kept_payload(&mut *tx, job_id).await?;
     sqlx::query(
-        "UPDATE jobs SET config = NULL, passport = NULL, payload = NULL, \
+        "UPDATE jobs SET config = NULL, passport = NULL, payload = NULL, context = '{}', \
             content_erased_at = coalesce(content_erased_at, $2) \
          WHERE id = $1",
     )
@@ -44,7 +44,7 @@ pub async fn erase_request_data(
         .await
         .map_err(unavailable)?;
     sqlx::query(
-        "UPDATE domain_events SET payload = payload - 'config' - 'passport' - 'payload' \
+        "UPDATE domain_events SET payload = payload - 'config' - 'passport' - 'context' - 'payload' \
          WHERE aggregate_type = $1 AND aggregate_id = $2 AND event_type = 'JobQueued'",
     )
     .bind(JOB_AGGREGATE_TYPE)

@@ -12,6 +12,8 @@ use bc_jobs::ports::user::UserMaxPriorityReader;
 use br_core_events::EventMetadata;
 use contract_jobs::command::{CreateJob as WireV1, CreateJobV2};
 use contract_jobs::command_v3::{CallMode, CreateJobV3};
+use contract_jobs::command_v4::CreateJobV4;
+use contract_jobs::context::Context;
 
 mod declare;
 mod refusal;
@@ -31,7 +33,14 @@ pub async fn handle(
     wire: &WireV1,
     metadata: &EventMetadata,
 ) -> Result<(), ServiceError> {
-    admit(jobs, declare::from_v1(wire), Repeats::Unanswered, metadata).await
+    admit(
+        jobs,
+        declare::from_v1(wire),
+        None,
+        Repeats::Unanswered,
+        metadata,
+    )
+    .await
 }
 
 pub async fn handle_v2(
@@ -39,7 +48,14 @@ pub async fn handle_v2(
     wire: &CreateJobV2,
     metadata: &EventMetadata,
 ) -> Result<(), ServiceError> {
-    admit(jobs, declare::from_v2(wire), Repeats::Unanswered, metadata).await
+    admit(
+        jobs,
+        declare::from_v2(wire),
+        None,
+        Repeats::Unanswered,
+        metadata,
+    )
+    .await
 }
 
 pub async fn handle_v3(
@@ -47,7 +63,22 @@ pub async fn handle_v3(
     wire: &CreateJobV3,
     metadata: &EventMetadata,
 ) -> Result<(), ServiceError> {
-    admit(jobs, wire.clone(), Repeats::Answered, metadata).await
+    admit(jobs, wire.clone(), None, Repeats::Answered, metadata).await
+}
+
+pub async fn handle_v4(
+    jobs: &Jobs,
+    wire: &CreateJobV4,
+    metadata: &EventMetadata,
+) -> Result<(), ServiceError> {
+    admit(
+        jobs,
+        wire.declaration.clone(),
+        wire.context.clone(),
+        Repeats::Answered,
+        metadata,
+    )
+    .await
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +90,7 @@ enum Repeats {
 async fn admit(
     jobs: &Jobs,
     wire: CreateJobV3,
+    context: Option<Context>,
     repeats: Repeats,
     metadata: &EventMetadata,
 ) -> Result<(), ServiceError> {
@@ -84,7 +116,7 @@ async fn admit(
         Err(other) => return Err(other),
     };
     let built = declare::requested_priority(&wire)
-        .and_then(|requested| declare::build(&wire, requested, requester));
+        .and_then(|requested| declare::build(&wire, requested, requester, context));
     match built {
         Err(refusal) => reject(jobs, &wire, &refusal, metadata, named_run).await,
         Ok(command) => decide(jobs, &wire, command, repeats, metadata).await,

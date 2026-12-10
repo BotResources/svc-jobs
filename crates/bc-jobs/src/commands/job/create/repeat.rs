@@ -36,6 +36,10 @@ impl CreateJob {
     fn has_the_content_of(&self, existing: &Job) -> bool {
         existing.config() == self.config.as_ref()
             && unless_given_or_equal(self.passport.as_ref(), existing.passport())
+            && self
+                .context
+                .as_ref()
+                .is_none_or(|given| existing.context().holds(given))
             && existing.payload() == self.payload.as_ref()
     }
 

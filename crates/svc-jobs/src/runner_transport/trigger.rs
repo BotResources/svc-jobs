@@ -7,11 +7,14 @@ use bc_jobs::domain::keys::{InstanceKey, RunnerTypeKey};
 use bc_jobs::domain::payload::{CallMode, JobPayload};
 use bc_jobs::domain::quota::StopCause;
 use bc_jobs::ports::PortError;
-use bc_jobs::ports::transport::{AnnouncedInstance, RunTrigger, RunnerTransport, TriggerSequence};
+use bc_jobs::ports::transport::{
+    AnnouncedInstance, RunTrigger, RunnerTransport, TriggerSequence, TriggerWire,
+};
 use contract_jobs::command_v3;
 use contract_jobs::runner as wire;
-use contract_jobs::runner_transport::trigger_v2_subject;
+use contract_jobs::runner_transport::{trigger_v2_subject, trigger_v3_subject};
 use contract_jobs::segment::SubjectSegment;
+use futures::StreamExt;
 use serde_json::Value;
 
 use super::{RunnerChannels, transport_error};
@@ -23,8 +26,13 @@ fn segment(runner_type: &RunnerTypeKey) -> Result<SubjectSegment, PortError> {
 }
 
 pub fn wire_trigger(trigger: &RunTrigger) -> wire::TriggerV2 {
-    wire::TriggerV2 {
-        version: wire::WIRE_VERSION_V2,
+    wire_trigger_v3(trigger).without_context()
+}
+
+pub fn wire_trigger_v3(trigger: &RunTrigger) -> wire::TriggerV3 {
+    wire::TriggerV3 {
+        version: wire::WIRE_VERSION_V3,
+        context: trigger.context.entries().clone(),
         run_id: trigger.run_id.as_uuid(),
         job_id: trigger.job_id.as_uuid(),
         attempt: trigger.attempt.get(),
@@ -43,6 +51,15 @@ pub fn wire_trigger(trigger: &RunTrigger) -> wire::TriggerV2 {
             restart_of_run_id: run.as_uuid(),
         }),
     }
+}
+
+/// The runner type a consumer filter names when it is exactly the version 3
+/// trigger subject of one type: a wildcard, or the version 1 subject of a type
+/// named `v3`, names none.
+pub fn v3_trigger_type(filter: &str) -> Option<String> {
+    let runner_type = filter.strip_prefix("jobs.trigger.v3.")?;
+    let segment = SubjectSegment::runner_type(runner_type).ok()?;
+    (trigger_v3_subject(&segment) == filter).then(|| runner_type.to_owned())
 }
 
 fn wire_mode(mode: CallMode) -> command_v3::CallMode {
@@ -81,9 +98,22 @@ fn wire_payload(payload: &JobPayload) -> command_v3::Payload {
 
 #[async_trait]
 impl RunnerTransport for RunnerChannels {
-    async fn dispatch(&self, trigger: &RunTrigger) -> Result<TriggerSequence, PortError> {
-        let subject = trigger_v2_subject(&segment(&trigger.runner_type)?);
-        let bytes = serde_json::to_vec(&wire_trigger(trigger)).map_err(transport_error)?;
+    async fn dispatch(
+        &self,
+        trigger: &RunTrigger,
+        wire: TriggerWire,
+    ) -> Result<TriggerSequence, PortError> {
+        let (subject, bytes) = match wire {
+            TriggerWire::V2 => (
+                trigger_v2_subject(&segment(&trigger.runner_type)?),
+                serde_json::to_vec(&wire_trigger(trigger)),
+            ),
+            TriggerWire::V3 => (
+                trigger_v3_subject(&segment(&trigger.runner_type)?),
+                serde_json::to_vec(&wire_trigger_v3(trigger)),
+            ),
+        };
+        let bytes = bytes.map_err(transport_error)?;
         let acknowledged = self
             .context()
             .publish(subject, bytes.into())
@@ -101,6 +131,20 @@ impl RunnerTransport for RunnerChannels {
 
     async fn withdraw_stop(&self, run_id: RunId) -> Result<(), PortError> {
         super::cancel::withdraw_stop(self, run_id).await
+    }
+
+    async fn runner_types_reading_v3_triggers(&self) -> Result<HashSet<String>, PortError> {
+        let mut consumers = self.triggers().consumers();
+        let mut types = HashSet::new();
+        while let Some(info) = consumers.next().await {
+            let info = info.map_err(transport_error)?;
+            let config = &info.config;
+            let filters = std::iter::once(&config.filter_subject)
+                .chain(config.filter_subjects.iter())
+                .filter(|filter| !filter.is_empty());
+            types.extend(filters.filter_map(|filter| v3_trigger_type(filter)));
+        }
+        Ok(types)
     }
 
     async fn announced_instances(&self) -> Result<HashSet<AnnouncedInstance>, PortError> {
@@ -123,8 +167,12 @@ impl RunnerTransport for RunnerChannels {
         &self,
         run_id: RunId,
         runner_type: &RunnerTypeKey,
+        wire: TriggerWire,
     ) -> Result<(), PortError> {
-        let subject = trigger_v2_subject(&segment(runner_type)?);
+        let subject = match wire {
+            TriggerWire::V2 => trigger_v2_subject(&segment(runner_type)?),
+            TriggerWire::V3 => trigger_v3_subject(&segment(runner_type)?),
+        };
         let mut sequence = 1;
         for _ in 0..WITHDRAWAL_SCAN_LIMIT {
             let message = self

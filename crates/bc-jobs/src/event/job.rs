@@ -259,6 +259,7 @@ mod tests {
             initial_job_id: None,
             requester: crate::domain::requester::Requester::Service(None),
             passport: Some(crate::fixtures::user_passport(user)),
+            context: None,
             payload: None,
             call: None,
         };

@@ -1,8 +1,11 @@
+use std::collections::BTreeMap;
+
 use br_core_events::UserId;
 
 use crate::commands::{CommandResult, JobCommandResult};
 use crate::domain::attempts::MaxAttempts;
 use crate::domain::config::RunnerConfig;
+use crate::domain::context::JobContext;
 use crate::domain::directory::caller_address::guard_caller_address_is_named;
 use crate::domain::ids::{JobId, SourceEntityId};
 use crate::domain::job::parenting::guard_parent_admits_work;
@@ -34,6 +37,9 @@ pub struct CreateJob {
     pub initial_job_id: Option<JobId>,
     pub requester: Requester,
     pub passport: Option<JobPassport>,
+    /// The keys this creation adds to the context of its parent (or to an
+    /// empty one for a first Job), as given: [`create_job`] judges them.
+    pub context: Option<BTreeMap<String, String>>,
     pub payload: Option<JobPayload>,
     pub call: Option<JobCall>,
 }
@@ -103,6 +109,7 @@ pub fn create_job(
     let (owner, parent) = resolve_owner(&command, parent)?;
     let initial_job_id = resolve_initial_job(&command, parent)?;
     let passport = resolve_passport(&command, parent)?;
+    let context = resolve_context(&command, parent)?;
     let triggered_by = command.user_the_work_runs_for(parent)?;
     guard_maximum_is_of(user_maximum, triggered_by.as_ref())?;
     let call = resolve_call(&command)?;
@@ -132,6 +139,7 @@ pub fn create_job(
             initial_job_id: initial_job_id.filter(|initial| *initial != command.id),
             requester: Some(command.requester),
             passport,
+            context,
             payload: command.payload,
             call,
             restart_of_run_id: None,
@@ -164,6 +172,14 @@ fn resolve_passport(
         (Some(given), None) => Ok(Some(given.clone())),
         (None, None) => Err(JobsError::PassportRequired),
     }
+}
+
+/// Jobs sets the context of a child itself, as it does its Passport: the
+/// context of the parent, with the keys the creation adds.
+fn resolve_context(command: &CreateJob, parent: Option<&Job>) -> Result<JobContext, JobsError> {
+    let empty = JobContext::empty();
+    let inherited = parent.map_or(&empty, Job::context);
+    JobContext::merged(inherited, command.context.as_ref())
 }
 
 fn known_user_for(

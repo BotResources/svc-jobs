@@ -8,6 +8,26 @@ The version in [`Cargo.toml`](Cargo.toml) is the source of truth; release
 headings are plain `## x.y.z` (the `0.0.0-dev` placeholder maps to
 `## Unreleased`).
 
+## 0.14.0 - 2026-12-10
+
+### Added
+
+- `domain::context`: `JobContext` (merged from a parent's context and a
+  creator's additions, `holds`, `entries`) and `ContextRule`.
+- `JobsError::ContextConflict`, `InvalidContext` and `ContextTooLarge`, with
+  their codes and params.
+- `CreateJob.context`; `Job::context()`; `JobQueued.context` (absent when
+  empty). Restart and manual retry copy the context.
+- `ports::transport::TriggerWire` (`V2`, `V3`); `RunTrigger.context`;
+  `RunnerTransport::runner_types_reading_v3_triggers`;
+  `TriggerLedger::trigger_wire_of`.
+
+### Changed
+
+- `RunnerTransport::dispatch` and `withdraw_trigger` take the wire version;
+  `TriggerLedger::record_trigger_sequence` records it.
+- The stranded-trigger backstop counts from `unreachable_since`.
+
 ## 0.13.0 - 2026-11-28
 
 ### Added

@@ -101,6 +101,7 @@ async fn a_creation_that_waits_for_a_payload_erased_meanwhile_is_refused_and_cre
         initial_job_id: None,
         requester,
         passport: Some(service_passport()),
+        context: None,
         payload: Some(JobPayload::Kept),
         call: None,
     };

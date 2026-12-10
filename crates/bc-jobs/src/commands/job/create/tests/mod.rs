@@ -7,6 +7,7 @@ use crate::fixtures::{
 };
 use serde_json::json;
 
+mod context;
 mod guards;
 mod parenting;
 mod passport;
@@ -33,6 +34,7 @@ fn command() -> CreateJob {
         initial_job_id: None,
         requester: Requester::Service(None),
         passport: Some(service_passport()),
+        context: None,
         payload: None,
         call: None,
     }

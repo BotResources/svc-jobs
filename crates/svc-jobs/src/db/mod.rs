@@ -36,6 +36,7 @@ pub mod scrub;
 pub mod source_jobs;
 pub mod tree_lock;
 pub mod trigger_ledger;
+pub mod trigger_wire;
 pub mod waiting_repair;
 pub mod work;
 
