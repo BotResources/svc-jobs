@@ -113,7 +113,11 @@ jobs:
           tool: cargo-audit,cargo-deny,cargo-machete
 
       - name: cargo audit (RustSec)
-        run: cargo audit --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0459
+        # --ignore RUSTSEC-2026-0620 — curve25519-dalek 4.1.3 (AVX-512 backend bug):
+        # that backend is compiled only on nightly for 4.0.0–4.1.3; the shipped
+        # binary is built on stable. Via async-nats → nkeys; no fixed version
+        # reachable yet. Full reasoning in deny.toml [advisories] ignore.
+        run: cargo audit --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0459 --ignore RUSTSEC-2026-0620
 
       - name: cargo deny check
         run: cargo deny --all-features check
