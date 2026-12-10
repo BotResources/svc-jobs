@@ -1,12 +1,13 @@
 use super::*;
 
-const OFFERS: [(&str, &str); 52] = [
+const OFFERS: [(&str, &str); 55] = [
     ("integration.cmd.jobs.job.cancel.v1", CMD_JOB_CANCEL_V1),
     ("integration.cmd.jobs.job.cancel.v2", CMD_JOB_CANCEL_V2),
     ("integration.cmd.jobs.job.cancel.v3", CMD_JOB_CANCEL_V3),
     ("integration.cmd.jobs.job.create.v1", CMD_JOB_CREATE_V1),
     ("integration.cmd.jobs.job.create.v2", CMD_JOB_CREATE_V2),
     ("integration.cmd.jobs.job.create.v3", CMD_JOB_CREATE_V3),
+    ("integration.cmd.jobs.job.create.v4", CMD_JOB_CREATE_V4),
     ("integration.cmd.jobs.job.fail.v1", CMD_JOB_FAIL_V1),
     ("integration.cmd.jobs.job.fail.v2", CMD_JOB_FAIL_V2),
     ("integration.cmd.jobs.job.fail.v3", CMD_JOB_FAIL_V3),
@@ -17,6 +18,10 @@ const OFFERS: [(&str, &str); 52] = [
     (
         "jobs.trigger.v2.{runner_type}",
         CMD_JOBS_TRIGGER_V2_RUNNER_TYPE,
+    ),
+    (
+        "jobs.trigger.v3.{runner_type}",
+        CMD_JOBS_TRIGGER_V3_RUNNER_TYPE,
     ),
     (
         "integration.evt.jobs.job.cancel_accepted.v1",
@@ -103,6 +108,7 @@ const OFFERS: [(&str, &str); 52] = [
     ),
     ("jobs.claim.{runner_type}", CMD_JOBS_CLAIM_RUNNER_TYPE),
     ("jobs.claim.v2.{runner_type}", CMD_JOBS_CLAIM_V2_RUNNER_TYPE),
+    ("jobs.claim.v3.{runner_type}", CMD_JOBS_CLAIM_V3_RUNNER_TYPE),
     (
         "jobs.runner.register_agents.{runner_type}",
         CMD_JOBS_RUNNER_REGISTER_AGENTS_RUNNER_TYPE,
@@ -128,7 +134,7 @@ const OFFERS: [(&str, &str); 52] = [
 ];
 
 #[test]
-fn the_fifty_two_offers_of_jobs_0_10_each_have_their_constant() {
+fn the_fifty_five_offers_of_jobs_0_11_each_have_their_constant() {
     for (offer, constant) in OFFERS {
         assert_eq!(constant, offer);
     }
@@ -139,11 +145,12 @@ fn no_two_subjects_prefixes_filters_streams_or_buckets_share_a_name() {
     use runner::*;
     use runner_surface::*;
     let mut names: Vec<&str> = OFFERS.iter().map(|(offer, _)| *offer).collect();
-    assert_eq!(names.len(), 52);
+    assert_eq!(names.len(), 55);
     names.extend([
         TRIGGER_FILTER,
         CLAIM_FILTER,
         CLAIM_V2_FILTER,
+        CLAIM_V3_FILTER,
         STATUS_FILTER,
         LOG_FILTER,
         REGISTER_AGENTS_FILTER,
@@ -215,6 +222,9 @@ fn every_reason_code_the_rejection_offers_name_has_a_text_constant() {
         ),
         (REASON_PARENT_JOB_UNKNOWN, "parent_job_unknown"),
         (REASON_QUOTA_EXHAUSTED, "quota_exhausted"),
+        (REASON_CONTEXT_CONFLICT, "context_conflict"),
+        (REASON_INVALID_CONTEXT, "invalid_context"),
+        (REASON_CONTEXT_TOO_LARGE, "context_too_large"),
     ];
     let command = [
         (REASON_NOT_REQUESTER, "not_requester"),

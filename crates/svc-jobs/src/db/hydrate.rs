@@ -134,6 +134,7 @@ pub async fn load_many(executor: &mut PgConnection, ids: &[Uuid]) -> Result<Vec<
             requester: rows::json_part(row.get("requester"))?
                 .unwrap_or(bc_jobs::domain::requester::Requester::Service(None)),
             passport: rows::json_part(row.get("passport"))?,
+            context: rows::json_part(row.get("context"))?.unwrap_or_default(),
             payload: rows::json_part(row.get("payload"))?,
             call: rows::json_part(row.get("call"))?,
             restart_of_run_id: row

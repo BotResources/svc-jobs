@@ -71,7 +71,7 @@ echo "PostgreSQL ${PGVER} ready."
 # from what production runs. A binary of any other version already in PATH is
 # ignored — the pin wins and we fetch it.
 NATS_VERSION="${NATS_VERSION:-v2.14.1}"
-if ! command -v nats-server >/dev/null 2>&1 || ! nats-server --version 2>/dev/null | grep -qF "${NATS_VERSION}"; then
+if ! command -v nats-server >/dev/null 2>&1 || ! grep -qF "${NATS_VERSION}" <<<"$(nats-server --version 2>/dev/null)"; then
     ARCH="$(dpkg --print-architecture)" # amd64 | arm64
     curl -fsSL \
         "https://github.com/nats-io/nats-server/releases/download/${NATS_VERSION}/nats-server-${NATS_VERSION}-linux-${ARCH}.tar.gz" \

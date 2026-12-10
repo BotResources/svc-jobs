@@ -164,6 +164,7 @@ pub async fn a_queued_job(fixture: &Fixture, runner_type: &str) -> Job {
         initial_job_id: None,
         requester: bc_jobs::domain::requester::Requester::Service(None),
         passport: Some(service_passport()),
+        context: None,
         payload: None,
         call: None,
     };

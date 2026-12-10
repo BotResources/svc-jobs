@@ -53,6 +53,7 @@ pub async fn a_queued_job_under(fixture: &Fixture, parent: Option<&Job>) -> Job 
         initial_job_id: None,
         requester: Requester::Service(None),
         passport: Some(service_passport()),
+        context: None,
         payload: None,
         call: None,
     };

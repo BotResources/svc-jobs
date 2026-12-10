@@ -13,6 +13,7 @@ use bc_jobs::domain::requester::Requester;
 use br_core_events::UserId;
 use contract_jobs::command::{CreateJob as WireV1, CreateJobV2};
 use contract_jobs::command_v3::{CallMode, CreateJobV3, InlineAttachment, Payload};
+use contract_jobs::context::Context;
 
 pub fn from_v1(wire: &WireV1) -> CreateJobV3 {
     CreateJobV3 {
@@ -51,6 +52,7 @@ pub fn build(
     wire: &CreateJobV3,
     requested_priority: Priority,
     requester: Requester,
+    context: Option<Context>,
 ) -> Result<CreateJob, JobsError> {
     let producer = ProducerKey::new(&wire.producer)?;
     let source_entity_id = source_entity(wire, &producer)?;
@@ -71,6 +73,7 @@ pub fn build(
             .clone()
             .map(JobPassport::from_document)
             .transpose()?,
+        context,
         payload: wire.payload.as_ref().map(payload),
         call: wire.mode.map(|mode| call(wire, mode)),
     })

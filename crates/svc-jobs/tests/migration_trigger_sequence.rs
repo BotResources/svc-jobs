@@ -3,7 +3,7 @@ mod support;
 use std::borrow::Cow;
 
 use bc_jobs::domain::ids::RunId;
-use bc_jobs::ports::transport::TriggerSequence;
+use bc_jobs::ports::transport::{TriggerSequence, TriggerWire};
 use bc_jobs::ports::trigger_ledger::TriggerLedger;
 use br_test_harness::E2eDatabase;
 use chrono::Utc;
@@ -152,7 +152,11 @@ async fn a_second_sequence_recorded_for_a_run_leaves_the_first_in_place() {
 
     for sequence in [41, 42] {
         store
-            .record_trigger_sequence(run_id, TriggerSequence::new(sequence).expect("positive"))
+            .record_trigger_sequence(
+                run_id,
+                TriggerSequence::new(sequence).expect("positive"),
+                TriggerWire::V2,
+            )
             .await
             .expect("recording a sequence never fails on a repeat");
     }

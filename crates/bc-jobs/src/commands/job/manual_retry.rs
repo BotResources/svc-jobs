@@ -84,6 +84,7 @@ pub fn manual_retry(
         initial_job_id: Some(predecessor.initial_job_id()),
         requester: Some(*predecessor.requester()),
         passport: predecessor.passport().cloned(),
+        context: predecessor.context().clone(),
         payload: predecessor.payload().cloned(),
         call: predecessor.call().copied(),
         restart_of_run_id: predecessor.restart_of_run_id(),

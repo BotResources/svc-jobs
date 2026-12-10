@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Release headings are plain `## x.y.z` — the release pipeline greps that exact
 form to decide whether a version ships.
 
+## 0.11.0 - 2026-12-10
+
+Registry minor 0.11 of Jobs (patch 0.11.0, `01a25f57-ea16-73dd-9b02-023c425d00f8`):
+the context of a Job. Built on contract-jobs 0.10.0 and bc-jobs 0.14.0.
+
+### Added
+
+- A Job carries a context: a small map of texts given by whoever asks for the
+  Job. `integration.cmd.jobs.job.create.v4` takes an optional `context`; the
+  earlier versions give none. A child Job starts with its parent's context and
+  its creator may add keys; giving a parent key another value is refused
+  `context_conflict`. Keys follow `[a-z][a-z0-9_]{0,63}`, values hold 1 to 256
+  characters and no control character (`invalid_context`); a merged context
+  holds at most 32 keys and 4096 bytes (`context_too_large`). A repeated
+  creation is absorbed when every key it gives is held with the same value.
+  Restarts, automatic and manual retries keep the context.
+- `jobs.trigger.v3.{runner_type}` and `jobs.claim.v3.{runner_type}`: the work
+  of a runner, with its context, beside the Passport. Version 2 is still served
+  side by side and carries no context.
+- Jobs publishes the triggers of a runner type in version 2 until it sees, on
+  `JOBS_TRIGGER`, a consumer whose filter is `jobs.trigger.v3.<type>`; it then
+  publishes version 3 to that type for good (table `trigger_v3_runner_types`,
+  observed by a new backstop step). A version 2 trigger left unstarted once its
+  type moved is withdrawn `trigger_stranded` after the reservation delay and
+  its Job triggered again in version 3, at no attempt.
+- The admin Job view shows `context`.
+- Migration `0017_job_context`: `jobs.context`, `run_triggers.wire_version`,
+  `trigger_v3_runner_types`.
+
+### Changed
+
+- The context is erased with the content of its Job (cancel retention, scrub);
+  an erased Job reads an empty context.
+
 ## 0.10.0 - 2026-11-28
 
 Registry minor 0.10 of Jobs (patch 0.10.0, `01a22322-e6ec-7dde-865c-f372fc1a6b2d`):

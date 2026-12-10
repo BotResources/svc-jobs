@@ -97,6 +97,19 @@ impl<'a> Producer<'a> {
         command
     }
 
+    pub async fn send_v4(&self, verb: &str, payload: Value) -> IntegrationCommand<Value> {
+        let command = wire::command_envelope_at(
+            Uuid::now_v7(),
+            verb,
+            wire::CONTRACT_V4,
+            Uuid::now_v7(),
+            self.account_id,
+            payload,
+        );
+        self.send_at(verb, wire::CONTRACT_V4, &command).await;
+        command
+    }
+
     pub async fn send_v1(&self, verb: &str, payload: Value) -> IntegrationCommand<Value> {
         let command = wire::command_envelope_at(
             Uuid::now_v7(),
@@ -120,6 +133,10 @@ impl<'a> Producer<'a> {
             payload,
         );
         self.send(wire::VERB_CREATE, &command).await;
+    }
+
+    pub async fn declare_payload_v4(&self, payload: Value) {
+        self.send_v4(wire::VERB_CREATE, payload).await;
     }
 
     pub async fn redeliver(&self, command: &IntegrationCommand<Value>) {

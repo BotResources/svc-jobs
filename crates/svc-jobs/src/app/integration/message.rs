@@ -25,6 +25,9 @@ pub fn plain_message(reason_code: &str) -> String {
         "runner_not_working_the_job" => "Only the runner that works the job may cancel it.",
         "job_unknown" => "The job does not exist.",
         "job_terminal" => "The job has already ended.",
+        "context_conflict" => "The context gives another value to a key of the parent's context.",
+        "invalid_context" => "A key or a value of the context breaks the rules of a context.",
+        "context_too_large" => "The context holds more keys or bytes than a context may.",
         "quota_exhausted" => {
             "The user this work runs for has used up their quota until the next reset."
         }

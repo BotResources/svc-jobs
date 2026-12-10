@@ -5,6 +5,7 @@ use super::resolution::JobResolution;
 use super::{Job, JobCall};
 use crate::domain::attempts::MaxAttempts;
 use crate::domain::config::RunnerConfig;
+use crate::domain::context::JobContext;
 use crate::domain::ids::{JobId, RunId, SourceEntityId};
 use crate::domain::keys::{ProducerKey, RunnerTypeKey};
 use crate::domain::ownership::JobOwner;
@@ -94,6 +95,10 @@ impl Job {
 
     pub fn passport(&self) -> Option<&JobPassport> {
         self.passport.as_ref()
+    }
+
+    pub fn context(&self) -> &JobContext {
+        &self.context
     }
 
     pub fn payload(&self) -> Option<&JobPayload> {

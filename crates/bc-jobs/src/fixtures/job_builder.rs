@@ -33,6 +33,7 @@ impl JobBuilder {
                 initial_job_id: None,
                 requester: Requester::Service(None),
                 passport: Some(service_passport()),
+                context: crate::domain::context::JobContext::empty(),
                 payload: None,
                 call: None,
                 restart_of_run_id: None,
@@ -69,6 +70,11 @@ impl JobBuilder {
 
     pub fn with_passport(mut self, passport: JobPassport) -> Self {
         self.state.passport = Some(passport);
+        self
+    }
+
+    pub fn with_context(mut self, context: crate::domain::context::JobContext) -> Self {
+        self.state.context = context;
         self
     }
 
@@ -166,6 +172,7 @@ impl JobBuilder {
     pub fn with_request_data_erased(mut self, at: DateTime<Utc>) -> Self {
         self.state.config = None;
         self.state.passport = None;
+        self.state.context = crate::domain::context::JobContext::empty();
         self.state.payload = None;
         self.state.content_erased_at = Some(at);
         self

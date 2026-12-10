@@ -18,7 +18,8 @@ query($id: UUID!) {
 "#;
 
 pub const REQUEST_DATA_LEFT: &str = "SELECT count(*) FROM jobs WHERE id = $1 \
-     AND (config IS NOT NULL OR passport IS NOT NULL OR payload IS NOT NULL)";
+     AND (config IS NOT NULL OR passport IS NOT NULL OR payload IS NOT NULL \
+          OR context <> '{}'::jsonb)";
 pub const REQUEST_DATA_HELD: &str = "SELECT count(*) FROM jobs WHERE id = $1 \
      AND config IS NOT NULL AND passport IS NOT NULL AND payload IS NOT NULL";
 pub const ERASED_STAMP: &str = "SELECT count(*) FROM jobs WHERE id = $1 \
@@ -26,7 +27,7 @@ pub const ERASED_STAMP: &str = "SELECT count(*) FROM jobs WHERE id = $1 \
 pub const KEPT_PAYLOADS_OF_JOB: &str = "SELECT count(*) FROM kept_payloads WHERE job_id = $1";
 pub const QUEUED_BODY_WITH_REQUEST_DATA: &str = "SELECT count(*) FROM domain_events \
      WHERE aggregate_id = $1 AND event_type = 'JobQueued' \
-       AND payload ?| ARRAY['config', 'passport', 'payload']";
+       AND payload ?| ARRAY['config', 'passport', 'context', 'payload']";
 pub const QUEUED_BODIES: &str = "SELECT count(*) FROM domain_events \
      WHERE aggregate_id = $1 AND event_type = 'JobQueued'";
 pub const RESULTS_OF_JOB: &str = "SELECT count(*) FROM job_results WHERE job_id = $1";

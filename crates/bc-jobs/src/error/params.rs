@@ -53,6 +53,19 @@ impl JobsError {
             Self::PayloadTooLarge { size, maximum } => {
                 json!({ "size": size, "maximum": maximum })
             }
+            Self::ContextConflict { key } => json!({ "key": key }),
+            Self::InvalidContext { rule } => json!({ "rule": rule.as_str() }),
+            Self::ContextTooLarge {
+                keys,
+                bytes,
+                max_keys,
+                max_bytes,
+            } => json!({
+                "keys": keys,
+                "bytes": bytes,
+                "maxKeys": max_keys,
+                "maxBytes": max_bytes,
+            }),
             Self::JobIdConflict { job_id } => json!({ "jobId": job_id }),
             Self::ParentJobUnknown { parent_job_id }
             | Self::ParentJobTerminal { parent_job_id }

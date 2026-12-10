@@ -24,7 +24,7 @@ pub async fn erase_request_data(
     exec(
         tx,
         sqlx::query(
-            "UPDATE jobs SET config = NULL, passport = NULL, payload = NULL, \
+            "UPDATE jobs SET config = NULL, passport = NULL, payload = NULL, context = '{}', \
                 content_erased_at = coalesce(content_erased_at, $2) \
              WHERE id = ANY($1)",
         )

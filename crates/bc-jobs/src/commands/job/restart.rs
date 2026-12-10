@@ -89,6 +89,7 @@ pub fn restart_job(
             initial_job_id: Some(origin.initial_job_id()),
             requester: Some(*origin.requester()),
             passport: origin.passport().cloned(),
+            context: origin.context().clone(),
             payload: origin.payload().cloned(),
             call: origin.call().copied(),
             restart_of_run_id: Some(command.origin_run_id),

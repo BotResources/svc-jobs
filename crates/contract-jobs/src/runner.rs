@@ -7,6 +7,7 @@ use crate::reason::Reason;
 
 pub const WIRE_VERSION: u8 = 1;
 pub const WIRE_VERSION_V2: u8 = 2;
+pub const WIRE_VERSION_V3: u8 = 3;
 
 pub const TRIGGER_STREAM: &str = "JOBS_TRIGGER";
 pub const STATUS_STREAM: &str = "JOBS_STATUS";
@@ -14,6 +15,7 @@ pub const LOG_STREAM: &str = "JOBS_LOG";
 pub const TRIGGER_FILTER: &str = "jobs.trigger.>";
 pub const CLAIM_FILTER: &str = "jobs.claim.*";
 pub const CLAIM_V2_FILTER: &str = "jobs.claim.v2.*";
+pub const CLAIM_V3_FILTER: &str = "jobs.claim.v3.*";
 pub const STATUS_FILTER: &str = "jobs.status.>";
 pub const LOG_FILTER: &str = "jobs.log.>";
 pub const CANCEL_BUCKET: &str = "JOBS_CANCEL";
@@ -423,6 +425,120 @@ impl ClaimReplyV2 {
     pub fn busy(retry_after_ms: u64) -> Self {
         Self {
             version: WIRE_VERSION_V2,
+            run: None,
+            reason: Some(ClaimRefusal::Busy.into()),
+            retry_after_ms: Some(retry_after_ms),
+        }
+    }
+}
+
+fn wire_version_v3() -> u8 {
+    WIRE_VERSION_V3
+}
+
+/// A claim of wire version 3: answered with work of version 3, which carries
+/// the context.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaimV3 {
+    #[serde(default = "wire_version_v3")]
+    pub version: u8,
+    pub instance_key: String,
+    pub claim_id: Uuid,
+    pub wait_ms: u64,
+}
+
+/// The work of wire version 3: every field of [`TriggerV2`] plus the context
+/// of the Job, always present and empty when the Job has none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TriggerV3 {
+    #[serde(default = "wire_version_v3")]
+    pub version: u8,
+    pub run_id: Uuid,
+    pub job_id: Uuid,
+    pub attempt: u32,
+    pub parent_job_id: Uuid,
+    pub initial_job_id: Uuid,
+    pub passport: Value,
+    #[serde(default)]
+    pub context: crate::context::Context,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub triggered_by: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<crate::command_v3::Payload>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<crate::command_v3::CallMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caller_address: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restart: Option<RestartBlock>,
+}
+
+impl TriggerV3 {
+    /// The same work in wire version 2, which carries no context.
+    pub fn without_context(&self) -> TriggerV2 {
+        TriggerV2 {
+            version: WIRE_VERSION_V2,
+            run_id: self.run_id,
+            job_id: self.job_id,
+            attempt: self.attempt,
+            parent_job_id: self.parent_job_id,
+            initial_job_id: self.initial_job_id,
+            passport: self.passport.clone(),
+            triggered_by: self.triggered_by,
+            config: self.config.clone(),
+            payload: self.payload.clone(),
+            mode: self.mode,
+            caller_address: self.caller_address,
+            restart: self.restart.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaimReplyV3 {
+    #[serde(default = "wire_version_v3")]
+    pub version: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<TriggerV3>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Reason<ClaimRefusal>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_after_ms: Option<u64>,
+}
+
+impl ClaimReplyV3 {
+    pub fn served(run: TriggerV3) -> Self {
+        Self {
+            version: WIRE_VERSION_V3,
+            run: Some(run),
+            reason: None,
+            retry_after_ms: None,
+        }
+    }
+
+    pub fn empty() -> Self {
+        Self {
+            version: WIRE_VERSION_V3,
+            run: None,
+            reason: None,
+            retry_after_ms: None,
+        }
+    }
+
+    pub fn refused(reason: ClaimRefusal) -> Self {
+        Self {
+            version: WIRE_VERSION_V3,
+            run: None,
+            reason: Some(reason.into()),
+            retry_after_ms: None,
+        }
+    }
+
+    pub fn busy(retry_after_ms: u64) -> Self {
+        Self {
+            version: WIRE_VERSION_V3,
             run: None,
             reason: Some(ClaimRefusal::Busy.into()),
             retry_after_ms: Some(retry_after_ms),

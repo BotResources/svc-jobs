@@ -3,6 +3,7 @@ pub mod actions;
 pub mod attempts;
 pub mod auto_finish;
 pub mod config;
+pub mod context;
 pub mod directory;
 pub mod erasure;
 pub mod fleet;

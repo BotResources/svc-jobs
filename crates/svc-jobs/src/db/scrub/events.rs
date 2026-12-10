@@ -10,9 +10,9 @@ const REWRITE_DOMAIN_EVENTS: [(&str, &str); 5] = [
     (
         "JobQueued",
         "CASE WHEN jsonb_typeof(payload -> 'triggered_by') = 'object' \
-            THEN jsonb_set(payload - 'config' - 'passport' - 'payload', \
+            THEN jsonb_set(payload - 'config' - 'passport' - 'context' - 'payload', \
                  '{triggered_by,display_name}', to_jsonb($3::text)) \
-            ELSE payload - 'config' - 'passport' - 'payload' END",
+            ELSE payload - 'config' - 'passport' - 'context' - 'payload' END",
     ),
     (
         "RunFailed",
@@ -65,7 +65,7 @@ pub async fn rewrite_domain_events(tx: &mut PgConnection, jobs: &[Uuid]) -> Resu
 const REWRITE_OUTBOX: &str = "\
     UPDATE integration_outbox o SET payload = jsonb_set(o.payload, '{payload}', ( \
         SELECT s5.body \
-        FROM (SELECT (o.payload -> 'payload') - 'config' - 'passport' - 'payload' - 'text' \
+        FROM (SELECT (o.payload -> 'payload') - 'config' - 'passport' - 'context' - 'payload' - 'text' \
                      - 'subject' - 'body' - 'note' AS body) s1 \
         CROSS JOIN LATERAL (SELECT CASE WHEN s1.body ? 'label' \
             THEN jsonb_set(s1.body, '{label}', to_jsonb($2::text)) ELSE s1.body END AS body) s2 \

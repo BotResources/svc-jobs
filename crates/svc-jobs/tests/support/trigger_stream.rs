@@ -6,17 +6,24 @@ use super::runner::FakeRunner;
 use super::wire;
 
 impl FakeRunner<'_> {
+    pub fn trigger_subject(&self) -> String {
+        match self.trigger_version {
+            3 => wire::trigger_v3_subject(&self.runner_type),
+            _ => wire::trigger_subject(&self.runner_type),
+        }
+    }
+
     pub async fn next_trigger(&mut self, timeout: Duration) -> Value {
         self.try_next_trigger(timeout).await.unwrap_or_else(|| {
             panic!(
                 "no trigger on {} within {timeout:?}",
-                wire::trigger_subject(&self.runner_type)
+                self.trigger_subject()
             )
         })
     }
 
     pub async fn try_next_trigger(&mut self, timeout: Duration) -> Option<Value> {
-        let subject = wire::trigger_subject(&self.runner_type);
+        let subject = self.trigger_subject();
         let deadline = tokio::time::Instant::now() + timeout;
         loop {
             if let Some((sequence, payload)) = self.read_from(&subject, self.cursor).await {
@@ -34,13 +41,13 @@ impl FakeRunner<'_> {
         if let Some(trigger) = self.try_next_trigger(quiet).await {
             panic!(
                 "no trigger may be dispatched on {} here, got: {trigger}",
-                wire::trigger_subject(&self.runner_type)
+                self.trigger_subject()
             );
         }
     }
 
     pub async fn trigger_count(&self) -> usize {
-        let subject = wire::trigger_subject(&self.runner_type);
+        let subject = self.trigger_subject();
         let mut sequence = 1;
         let mut seen = 0;
         while let Some((found, _)) = self.read_from(&subject, sequence).await {

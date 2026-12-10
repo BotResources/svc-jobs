@@ -161,19 +161,22 @@ impl Job {
     pub fn withdraw_stranded_trigger(
         &self,
         command: WithdrawStrandedTrigger,
-        claimed_since: Option<DateTime<Utc>>,
+        unreachable_since: Option<DateTime<Utc>>,
         delay: TimeDelta,
     ) -> Result<JobCommandResult, JobsError> {
         let run = self.find_run(command.run_id)?;
         if let Some(discarded) = self.discard_settled("RunCancelled", run) {
             return Ok(discarded);
         }
-        let Some(claimed_since) = claimed_since else {
+        // From `unreachable_since` no runner reads the trigger of this Run
+        // any more: its type was switched to `CLAIM`, or its trigger of
+        // version 2 was published before Jobs moved the type to version 3.
+        let Some(unreachable_since) = unreachable_since else {
             return Err(JobsError::NotClaimMode {
                 runner_type: self.runner_type().as_str().to_owned(),
             });
         };
-        if !run.has_a_stranded_trigger(command.at, delay, claimed_since) {
+        if !run.has_a_stranded_trigger(command.at, delay, unreachable_since) {
             return Err(JobsError::TriggerNotStranded {
                 run_id: run.id().as_uuid(),
             });

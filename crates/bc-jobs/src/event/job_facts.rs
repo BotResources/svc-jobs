@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::attempts::{AttemptNumber, MaxAttempts};
 use crate::domain::config::RunnerConfig;
+use crate::domain::context::JobContext;
 use crate::domain::fleet::run_duration::MaxRunDuration;
 use crate::domain::ids::{
     ClaimId, JobId, KnownUserId, ManualRetryId, PlanDeclarationId, ResolutionId, RetryScheduleId,
@@ -47,6 +48,8 @@ pub struct JobQueued {
     pub requester: Option<Requester>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passport: Option<JobPassport>,
+    #[serde(default, skip_serializing_if = "JobContext::is_empty")]
+    pub context: JobContext,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub payload: Option<JobPayload>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
