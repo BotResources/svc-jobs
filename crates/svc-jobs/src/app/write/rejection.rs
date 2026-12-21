@@ -107,9 +107,7 @@ pub(super) async fn stage_in(
 ) -> Result<(), ServiceError> {
     for published in published {
         let record = integration::record(published, ids.next(), ids.next(), metadata, at)?;
-        stage(&mut *tx, &record)
-            .await
-            .map_err(|error| ServiceError::Infra(error.to_string()))?;
+        stage(&mut *tx, &record).await?;
     }
     Ok(())
 }

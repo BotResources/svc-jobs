@@ -8,6 +8,23 @@ The version in [`Cargo.toml`](Cargo.toml) is the source of truth; release
 headings are plain `## x.y.z` (the `0.0.0-dev` placeholder maps to
 `## Unreleased`).
 
+## 0.14.1 - 2026-12-21
+
+### Fixed
+
+- `domain::keys`: the display texts (`DisplayName`, `RunnerVersion`,
+  `StepLabel`, `LogMessage`) drop U+0000, which PostgreSQL cannot store, before
+  they are trimmed and bounded. The keys (`RunnerTypeKey`, `ProducerKey`,
+  `InstanceKey`, `ReasonCode`) still refuse it.
+- `RunFailureReport::new` drops U+0000 from every string and every key of
+  `params` and `diagnostic`; the shape and the other values are kept.
+
+### Added
+
+- `ports::PortError::Unstorable { detail }` (`unstorable_value`): the store
+  refused a value as data it cannot hold. The same value is refused on every
+  attempt.
+
 ## 0.14.0 - 2026-12-10
 
 ### Added

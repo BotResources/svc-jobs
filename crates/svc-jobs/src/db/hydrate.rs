@@ -227,9 +227,27 @@ pub fn is_write_race(error: &sqlx::Error) -> bool {
     })
 }
 
+/// SQLSTATE class 22, data exception: PostgreSQL refused a value of the
+/// statement as data — a NUL in a text, a timestamp out of its range. The same
+/// value is refused on every attempt, so the failure is never a fault of the
+/// database that a retry could outlast.
+const DATA_EXCEPTION_CLASS: &str = "22";
+
+pub fn is_data_exception(error: &sqlx::Error) -> bool {
+    error
+        .as_database_error()
+        .and_then(|database| database.code())
+        .is_some_and(|code| code.starts_with(DATA_EXCEPTION_CLASS))
+}
+
 pub fn unavailable(error: sqlx::Error) -> PortError {
     if is_write_race(&error) {
         return PortError::ConcurrentModification;
+    }
+    if is_data_exception(&error) {
+        return PortError::Unstorable {
+            detail: error.to_string(),
+        };
     }
     PortError::Unavailable {
         detail: error.to_string(),

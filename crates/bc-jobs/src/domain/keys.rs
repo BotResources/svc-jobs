@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use super::storable;
 use crate::error::JobsError;
 
 const SEGMENT_MAXIMUM: usize = 64;
@@ -48,8 +49,11 @@ fn lowercase_code(field: &'static str, value: &str) -> Result<String, JobsError>
     }
 }
 
+/// Display text: what the store can hold of it (see `storable`), trimmed, then
+/// bounded.
 fn text(field: &'static str, value: &str, maximum: usize) -> Result<String, JobsError> {
-    let trimmed = value.trim();
+    let storable = storable::text(value);
+    let trimmed = storable.trim();
     if trimmed.is_empty() {
         return Err(JobsError::BlankValue { field });
     }
@@ -174,6 +178,72 @@ mod tests {
         let label = StepLabel::new("  Fetching source documents  ").unwrap();
         // Then: it is trimmed but otherwise untouched — it is content, not a key
         assert_eq!(label.as_str(), "Fetching source documents");
+    }
+
+    #[test]
+    fn a_nul_inside_display_text_is_dropped_and_every_other_character_kept() {
+        // Given: a runner log line copying a process's binary output, a NUL in its middle
+        let copied = "segfault at 0x0\u{0}core dumped\n\tframe 1";
+        // When: it becomes a log message
+        let message = LogMessage::new(copied).unwrap();
+        // Then: the NUL is gone — no PostgreSQL text holds it, no reader sees it — and the
+        // rest is the runner's text, inner whitespace included
+        assert_eq!(message.as_str(), "segfault at 0x0core dumped\n\tframe 1");
+    }
+
+    #[test]
+    fn every_display_text_drops_the_nul() {
+        // Given: one text holding a NUL
+        let value = "Fetch\u{0}ing";
+        // When/Then: each text value object keeps it without the NUL
+        assert_eq!(DisplayName::new(value).unwrap().as_str(), "Fetching");
+        assert_eq!(RunnerVersion::new(value).unwrap().as_str(), "Fetching");
+        assert_eq!(StepLabel::new(value).unwrap().as_str(), "Fetching");
+        assert_eq!(LogMessage::new(value).unwrap().as_str(), "Fetching");
+    }
+
+    #[test]
+    fn a_nul_at_an_edge_does_not_shield_the_whitespace_from_the_trim() {
+        // Given: whitespace hidden behind a NUL at both ends
+        // When: it becomes a step label
+        let label = StepLabel::new("\u{0}  Fetching  \u{0}").unwrap();
+        // Then: the label is trimmed as if the NUL had never been there
+        assert_eq!(label.as_str(), "Fetching");
+    }
+
+    #[test]
+    fn text_made_of_nul_and_whitespace_only_is_blank() {
+        // Given: nothing a reader could see
+        // When/Then: it is refused as blank, like whitespace alone
+        assert_eq!(
+            LogMessage::new(" \u{0}\u{0} "),
+            Err(JobsError::BlankValue {
+                field: "log_message"
+            })
+        );
+    }
+
+    #[test]
+    fn the_length_bound_weighs_the_text_that_is_kept() {
+        // Given: a display name at its bound, plus NULs
+        let kept = "a".repeat(TEXT_MAXIMUM);
+        // When: it is constructed
+        let name = DisplayName::new(format!("{kept}\u{0}\u{0}")).unwrap();
+        // Then: the NULs weigh nothing, since they are not kept
+        assert_eq!(name.as_str(), kept);
+    }
+
+    #[test]
+    fn a_key_holding_a_nul_is_refused_not_cleaned() {
+        // Given: a routing key with a NUL inside
+        // When/Then: a key is an identity, never repaired into another one
+        assert_eq!(
+            RunnerTypeKey::new("worker\u{0}a"),
+            Err(JobsError::InvalidSegment {
+                field: "runner_type",
+                value: "worker\u{0}a".to_owned()
+            })
+        );
     }
 
     #[test]

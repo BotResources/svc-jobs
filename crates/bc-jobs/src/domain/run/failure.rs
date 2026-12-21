@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::domain::keys::ReasonCode;
+use crate::domain::storable;
 use crate::domain::wire::db_string_serde;
 use crate::error::JobsError;
 
@@ -87,8 +88,8 @@ impl RunFailureReport {
         Ok(Self {
             kind,
             reason_code,
-            params,
-            diagnostic,
+            params: storable::json(params),
+            diagnostic: storable::json(diagnostic),
             retry_after_seconds,
         })
     }
@@ -166,6 +167,37 @@ mod tests {
         assert_eq!(report.params(), &json!({ "provider": "acme" }));
         assert_eq!(report.diagnostic(), &json!({ "http_status": 429 }));
         assert_eq!(report.retry_after(), Some(TimeDelta::seconds(90)));
+    }
+
+    #[test]
+    fn a_nul_is_dropped_from_every_string_and_every_key_of_the_report() {
+        // Given: a runner that copied binary output into its report — a NUL in a value, in a
+        // nested value, in an array and in a key
+        // When: the report is built
+        let report = RunFailureReport::new(
+            RunFailureKind::Permanent,
+            ReasonCode::new("provider_refused").unwrap(),
+            json!({ "detail": "core\u{0}dumped" }),
+            json!({
+                "stderr": ["x\u{0}y", { "deep": "\u{0}z" }],
+                "exit\u{0}code": 139,
+                "signalled": true,
+                "core": null,
+            }),
+            None,
+        )
+        .unwrap();
+        // Then: every NUL is gone, which PostgreSQL could never store, and nothing else moved
+        assert_eq!(report.params(), &json!({ "detail": "coredumped" }));
+        assert_eq!(
+            report.diagnostic(),
+            &json!({
+                "stderr": ["xy", { "deep": "z" }],
+                "exitcode": 139,
+                "signalled": true,
+                "core": null,
+            })
+        );
     }
 
     #[test]

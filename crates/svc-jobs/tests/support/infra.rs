@@ -37,31 +37,44 @@ pub async fn evict_presence_entry_unnoticed(
     );
 }
 
+const STATUS_DURABLE: &str = "svc_jobs_status";
+const LOG_DURABLE: &str = "svc_jobs_logs";
+
 pub async fn status_frames_unacknowledged(nats: &TestNats) -> i64 {
-    let info = status_consumer_info(nats).await;
+    unacknowledged(&consumer_info(nats, wire::STATUS_STREAM, STATUS_DURABLE).await)
+}
+
+pub async fn status_frames_redelivered(nats: &TestNats) -> i64 {
+    redelivered(&consumer_info(nats, wire::STATUS_STREAM, STATUS_DURABLE).await)
+}
+
+pub async fn log_frames_unacknowledged(nats: &TestNats) -> i64 {
+    unacknowledged(&consumer_info(nats, wire::LOG_STREAM, LOG_DURABLE).await)
+}
+
+pub async fn log_frames_redelivered(nats: &TestNats) -> i64 {
+    redelivered(&consumer_info(nats, wire::LOG_STREAM, LOG_DURABLE).await)
+}
+
+fn unacknowledged(info: &Value) -> i64 {
     info["num_ack_pending"].as_i64().unwrap_or_default()
         + info["num_pending"].as_i64().unwrap_or_default()
 }
 
-pub async fn status_frames_redelivered(nats: &TestNats) -> i64 {
-    status_consumer_info(nats).await["num_redelivered"]
-        .as_i64()
-        .unwrap_or_default()
+fn redelivered(info: &Value) -> i64 {
+    info["num_redelivered"].as_i64().unwrap_or_default()
 }
 
-async fn status_consumer_info(nats: &TestNats) -> Value {
+async fn consumer_info(nats: &TestNats, stream: &str, durable: &str) -> Value {
     let info = jetstream_api(
         nats,
-        &format!(
-            "$JS.API.CONSUMER.INFO.{}.svc_jobs_status",
-            wire::STATUS_STREAM
-        ),
+        &format!("$JS.API.CONSUMER.INFO.{stream}.{durable}"),
         json!({}),
     )
     .await;
     assert!(
         info["error"].is_null(),
-        "the status consumer is readable: {info}"
+        "the consumer {durable} is readable: {info}"
     );
     info
 }

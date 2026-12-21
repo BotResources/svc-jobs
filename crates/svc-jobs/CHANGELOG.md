@@ -10,6 +10,32 @@ PR on `scripts/check-changelog.sh`: whatever version sits in `Cargo.toml` must
 have a matching plain `## x.y.z` heading here (the `0.0.0-dev` placeholder maps
 to `## Unreleased`).
 
+## 0.11.1 - 2026-12-21
+
+Registry patch 0.11.1 of Jobs (`01a29943-3a69-7415-b4c5-a4ed51e84299`), fixing
+breach `01a29943-3a4d-7c98-8ab8-77e19d550b64`: a runner frame PostgreSQL can
+never store is settled once instead of being redelivered without end. Built on
+contract-jobs 0.10.0 and bc-jobs 0.14.1. No change to the GraphQL surface, the
+published contract or the schema; no migration.
+
+### Fixed
+
+- A runner log line, a Step label or a failure report holding a NUL character
+  (U+0000) — a runner copying a process's binary output sends one — was
+  redelivered without end: PostgreSQL refuses a NUL in a `text` value and in a
+  `jsonb` string, Jobs read the refusal as an infrastructure fault and nak'ed
+  the frame, which came back at once, one ERROR line per delivery. The NUL is
+  now dropped where display text and failure reports are built and the rest of
+  the text is kept: the log line is stored, and the failure fact fails the Run
+  as the runner reported it, its report reaching the owner without the NUL.
+- A value the database refuses as data (SQLSTATE class 22: a NUL, a timestamp
+  out of PostgreSQL's range…) is a permanent refusal, no longer an
+  infrastructure fault. A runner fact carrying one is terminated at its first
+  delivery and counted in `jobs_runner_facts_discarded_total`; an integration
+  command carrying one is acknowledged and discarded with a warning, and no
+  rejection is answered for it. Both were redelivered for ever before. The
+  GraphQL surface answers it as before, with an internal error.
+
 ## 0.11.0 - 2026-12-10
 
 Registry minor 0.11 of Jobs (patch 0.11.0, `01a25f57-ea16-73dd-9b02-023c425d00f8`):

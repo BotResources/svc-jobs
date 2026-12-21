@@ -214,6 +214,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_fact_the_database_refuses_as_data_is_terminated_not_redelivered() {
+        // Given: a log line whose text the database refused as data
+        let outcome = Err(ServiceError::Unstorable("sqlstate 22021".to_owned()));
+        // When: the frame is settled
+        // Then: it is terminated — a redelivery would be refused again, for ever
+        assert!(matches!(
+            settle("jobs.log.analyst", Frame::Log, outcome),
+            AckKind::Term
+        ));
+    }
+
+    #[test]
+    fn a_fact_that_met_an_infrastructure_fault_is_still_redelivered() {
+        let outcome = Err(ServiceError::Infra("pool timed out".to_owned()));
+        assert!(matches!(
+            settle("jobs.log.analyst", Frame::Log, outcome),
+            AckKind::Nak(None)
+        ));
+    }
+
+    #[test]
     fn a_status_subject_names_its_runner_type_and_its_fact() {
         assert_eq!(
             status_subject("jobs.status.analyst.failed"),

@@ -31,6 +31,11 @@ pub enum ServiceError {
     #[error("restart_not_due")]
     RestartNotDue,
 
+    /// A value the database refuses as data (see `db::hydrate::is_data_exception`):
+    /// permanent, whatever the number of attempts.
+    #[error("unstorable_value: {0}")]
+    Unstorable(String),
+
     #[error("infrastructure_failure: {0}")]
     Infra(String),
 }
@@ -55,7 +60,8 @@ impl ServiceError {
             | Self::Domain(_)
             | Self::JobNotFound
             | Self::RunnerTypeNotFound
-            | Self::RestartNotDue => false,
+            | Self::RestartNotDue
+            | Self::Unstorable(_) => false,
         }
     }
 }
@@ -66,6 +72,7 @@ impl From<PortError> for ServiceError {
             PortError::StoredStateRejected(domain) => Self::Domain(domain),
             PortError::ConcurrentModification => Self::write_race(),
             PortError::TreeLockTimeout => Self::Contended(Contention::LockTimeout),
+            PortError::Unstorable { detail } => Self::Unstorable(detail),
             other => Self::Infra(other.to_string()),
         }
     }
@@ -76,7 +83,23 @@ impl From<sqlx::Error> for ServiceError {
         if crate::db::hydrate::is_write_race(&error) {
             return Self::write_race();
         }
+        if crate::db::hydrate::is_data_exception(&error) {
+            return Self::Unstorable(error.to_string());
+        }
         Self::Infra(error.to_string())
+    }
+}
+
+impl From<br_util_nats_fabric::OutboxStoreError> for ServiceError {
+    fn from(error: br_util_nats_fabric::OutboxStoreError) -> Self {
+        match &error {
+            br_util_nats_fabric::OutboxStoreError::Sql(sql)
+                if crate::db::hydrate::is_data_exception(sql) =>
+            {
+                Self::Unstorable(error.to_string())
+            }
+            _ => Self::Infra(error.to_string()),
+        }
     }
 }
 
@@ -97,3 +120,6 @@ impl From<br_core_integration::CoordError> for ServiceError {
         Self::Infra(error.to_string())
     }
 }
+
+#[cfg(test)]
+mod tests;

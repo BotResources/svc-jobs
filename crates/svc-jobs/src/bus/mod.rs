@@ -294,6 +294,14 @@ fn settle(outcome: Result<(), ServiceError>) -> MessageOutcome {
             tracing::debug!("an integration command was contended, redelivered");
             MessageOutcome::Nak(None)
         }
+        Err(ServiceError::Unstorable(detail)) => {
+            tracing::warn!(
+                detail,
+                "an integration command holds a value the database cannot store, acknowledged \
+                 and discarded"
+            );
+            MessageOutcome::Ack
+        }
         Err(refused) => {
             tracing::info!(
                 error = %refused,

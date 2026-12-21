@@ -188,16 +188,12 @@ async fn apply_change(
                 ids.next()
             };
             let record = integration::record(published, ids.next(), event_id, metadata, at)?;
-            stage(&mut *tx, &record)
-                .await
-                .map_err(|error| ServiceError::Infra(error.to_string()))?;
+            stage(&mut *tx, &record).await?;
         }
     }
     for answer in &change.answers {
         let record = integration::record(answer.clone(), ids.next(), ids.next(), metadata, at)?;
-        stage(&mut *tx, &record)
-            .await
-            .map_err(|error| ServiceError::Infra(error.to_string()))?;
+        stage(&mut *tx, &record).await?;
     }
     tell_callers(
         tx,
