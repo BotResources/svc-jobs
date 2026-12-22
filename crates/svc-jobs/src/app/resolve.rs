@@ -2,6 +2,7 @@ use bc_jobs::commands::job::cancellation::CancelJob;
 use bc_jobs::commands::job::resolution::{FailJob, FinishJob};
 use bc_jobs::domain::ids::{CommandId, JobId, ResolutionId};
 use bc_jobs::domain::job::Job;
+use bc_jobs::domain::keys::ResolutionNote;
 use bc_jobs::domain::ownership::{
     ActorRef, CancelRequester, DeclarationClaim, ResolutionRequester,
 };
@@ -86,6 +87,7 @@ pub async fn fail(
         resolution_id,
         requester,
     })?;
+    let note = note.as_deref().map(ResolutionNote::new);
     jobs.commit(
         vec![JobChange::new(job_id, Some(job), result.events).with_note(note)],
         metadata,

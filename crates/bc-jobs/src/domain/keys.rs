@@ -49,8 +49,7 @@ fn lowercase_code(field: &'static str, value: &str) -> Result<String, JobsError>
     }
 }
 
-/// Display text: what the store can hold of it (see `storable`), trimmed, then
-/// bounded.
+/// Display text: without a NUL (see `storable`), trimmed, then bounded.
 fn text(field: &'static str, value: &str, maximum: usize) -> Result<String, JobsError> {
     let storable = storable::text(value);
     let trimmed = storable.trim();
@@ -131,6 +130,28 @@ validated_string!(LogMessage, "log_message", |field, value| text(
     MESSAGE_MAXIMUM
 ));
 
+/// The free text a Requester gives with the failure it declares, passed on to
+/// the owner as given, without a NUL (see `storable`). It is neither trimmed nor
+/// bounded: the contract never bounded it, and it is the Requester's words.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ResolutionNote(String);
+
+impl ResolutionNote {
+    pub fn new(value: impl AsRef<str>) -> Self {
+        Self(storable::text(value.as_ref()).into_owned())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl AsRef<str> for ResolutionNote {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,7 +207,7 @@ mod tests {
         let copied = "segfault at 0x0\u{0}core dumped\n\tframe 1";
         // When: it becomes a log message
         let message = LogMessage::new(copied).unwrap();
-        // Then: the NUL is gone — no PostgreSQL text holds it, no reader sees it — and the
+        // Then: the NUL is gone — Jobs keeps no text holding one, no reader sees it — and the
         // rest is the runner's text, inner whitespace included
         assert_eq!(message.as_str(), "segfault at 0x0core dumped\n\tframe 1");
     }
@@ -244,6 +265,23 @@ mod tests {
                 value: "worker\u{0}a".to_owned()
             })
         );
+    }
+
+    #[test]
+    fn a_resolution_note_is_the_requesters_words_without_the_nul() {
+        // Given: a note copying binary output, with whitespace at its edges
+        let note = ResolutionNote::new("  the agent stopped\u{0} here \n");
+        // When/Then: only the NUL is gone — the note is not trimmed, it is passed on as given
+        assert_eq!(note.as_str(), "  the agent stopped here \n");
+    }
+
+    #[test]
+    fn a_resolution_note_has_no_length_bound_and_may_be_empty() {
+        // Given: a note far longer than any display text, and one that was only a NUL
+        let long = "x".repeat(MESSAGE_MAXIMUM * 4);
+        // When/Then: neither is refused — the contract never bounded the note
+        assert_eq!(ResolutionNote::new(&long).as_str(), long);
+        assert_eq!(ResolutionNote::new("\u{0}").as_str(), "");
     }
 
     #[test]

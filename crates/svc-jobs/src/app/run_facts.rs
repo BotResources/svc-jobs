@@ -8,7 +8,6 @@ use bc_jobs::domain::run::parts::RunnerInstanceReference;
 use bc_jobs::domain::run::plan::RunPlanItem;
 use bc_jobs::domain::run::step::StepIndex;
 use bc_jobs::{CommandResult, JobCommandResult};
-use chrono::TimeDelta;
 use contract_jobs::runner as wire;
 
 use super::write::JobChange;
@@ -82,7 +81,8 @@ pub async fn failed(jobs: &Jobs, fact: &wire::RunFailed) -> Result<(), ServiceEr
         ReasonCode::new(&fact.report.reason_code)?,
         object_or_empty(&fact.report.params),
         object_or_empty(&fact.report.diagnostic),
-        fact.retry_after_seconds.map(TimeDelta::seconds),
+        fact.retry_after_seconds
+            .map(RunFailureReport::declared_retry_after),
     )?;
     let at = jobs.clock.now();
     let jitter = jobs.jitter.draw();

@@ -21,18 +21,54 @@ pub async fn reject_malformed(
     write::publish_rejection(
         &jobs.store,
         jobs.ids.as_ref(),
-        CreationRefusal {
-            job_id,
-            lineage: Lineage::declared(job_id, None, None),
-            reason_code: REASON_MALFORMED_PAYLOAD,
-            params: json!({ "jobId": job_id }),
-            notice: None,
-        },
+        malformed(job_id, Lineage::declared(job_id, None, None), None),
         metadata,
         jobs.clock.now(),
     )
     .await?;
     Ok(())
+}
+
+/// A creation Jobs read but whose own values the store cannot hold — a NUL in
+/// its configuration or its payload — is answered under the same published
+/// reason as a payload Jobs cannot read. Unlike `reject_malformed`, the command
+/// was read: its lineage and its calling Run are known and answered. The
+/// params name the Job only, never a value of the producer, which may be the
+/// one the store refused.
+pub(super) async fn reject_unstorable(
+    jobs: &Jobs,
+    wire: &CreateJobV3,
+    metadata: &EventMetadata,
+    caller: Option<RunId>,
+) -> Result<(), ServiceError> {
+    let lineage = Lineage::declared(wire.job_id, wire.parent_job_id, wire.initial_job_id);
+    let notice = refusal_notice(wire, REASON_MALFORMED_PAYLOAD, metadata, caller);
+    let woke = write::publish_rejection(
+        &jobs.store,
+        jobs.ids.as_ref(),
+        malformed(wire.job_id, lineage, notice),
+        metadata,
+        jobs.clock.now(),
+    )
+    .await?;
+    if woke {
+        jobs.start_due_restarts().await;
+    }
+    Ok(())
+}
+
+fn malformed(
+    job_id: uuid::Uuid,
+    lineage: Lineage,
+    notice: Option<RefusalNotice>,
+) -> CreationRefusal<'static> {
+    CreationRefusal {
+        job_id,
+        lineage,
+        reason_code: REASON_MALFORMED_PAYLOAD,
+        params: json!({ "jobId": job_id }),
+        notice,
+    }
 }
 
 pub(super) fn caller_of(requester: &Requester) -> Option<RunId> {

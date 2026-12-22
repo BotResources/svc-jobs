@@ -90,15 +90,13 @@ impl From<sqlx::Error> for ServiceError {
     }
 }
 
+/// A statement of the outbox is classified like any other statement: a lost
+/// race stays contention, a value refused as data stays permanent.
 impl From<br_util_nats_fabric::OutboxStoreError> for ServiceError {
     fn from(error: br_util_nats_fabric::OutboxStoreError) -> Self {
-        match &error {
-            br_util_nats_fabric::OutboxStoreError::Sql(sql)
-                if crate::db::hydrate::is_data_exception(sql) =>
-            {
-                Self::Unstorable(error.to_string())
-            }
-            _ => Self::Infra(error.to_string()),
+        match error {
+            br_util_nats_fabric::OutboxStoreError::Sql(sql) => Self::from(sql),
+            other => Self::Infra(other.to_string()),
         }
     }
 }

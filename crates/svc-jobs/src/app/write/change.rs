@@ -1,7 +1,7 @@
 use bc_jobs::domain::auto_finish::FinishPremise;
 use bc_jobs::domain::ids::{CommandId, JobId, RunId};
 use bc_jobs::domain::job::Job;
-use bc_jobs::domain::keys::RunnerTypeKey;
+use bc_jobs::domain::keys::{ResolutionNote, RunnerTypeKey};
 use bc_jobs::domain::payload::CallMode;
 use bc_jobs::domain::requester::Requester;
 use bc_jobs::event::job::JobEvent;
@@ -15,7 +15,7 @@ pub struct JobChange {
     pub job_id: JobId,
     pub before: Option<Job>,
     pub events: Vec<JobEvent>,
-    pub note: Option<String>,
+    pub note: Option<ResolutionNote>,
     pub metadata: Option<EventMetadata>,
     pub answers: Vec<integration::Published>,
     pub priority_premise: Option<PriorityPremise>,
@@ -128,7 +128,7 @@ impl JobChange {
         self
     }
 
-    pub fn with_note(mut self, note: Option<String>) -> Self {
+    pub fn with_note(mut self, note: Option<ResolutionNote>) -> Self {
         self.note = note;
         self
     }

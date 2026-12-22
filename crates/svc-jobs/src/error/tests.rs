@@ -6,7 +6,7 @@ use bc_jobs::ports::PortError;
 use sqlx::error::{DatabaseError, ErrorKind};
 
 use super::ServiceError;
-use crate::db::hydrate::unavailable;
+use crate::db::hydrate::{outbox_unavailable, unavailable};
 
 /// A database refusal carrying only its SQLSTATE: the one thing the
 /// classification reads.
@@ -118,4 +118,31 @@ fn an_outbox_staging_refused_as_data_is_permanent() {
     ));
     let down = br_util_nats_fabric::OutboxStoreError::Sql(refused("57P01"));
     assert!(matches!(ServiceError::from(down), ServiceError::Infra(_)));
+}
+
+#[test]
+fn a_lost_race_while_staging_in_the_outbox_stays_contention() {
+    // Given: the outbox losing a serialization race, and a deadlock, while staging an event
+    for sqlstate in ["40001", "40P01"] {
+        let staged = br_util_nats_fabric::OutboxStoreError::Sql(refused(sqlstate));
+        // When/Then: it is retried as the write race it is, not read as the database down
+        assert!(ServiceError::from(staged).is_write_race(), "{sqlstate}");
+    }
+}
+
+#[test]
+fn an_outbox_statement_through_the_port_funnel_is_classified_like_any_other() {
+    // Given: a doorbell staging its event through the port funnel
+    let classified = |sqlstate| {
+        outbox_unavailable(br_util_nats_fabric::OutboxStoreError::Sql(refused(
+            sqlstate,
+        )))
+    };
+    // When/Then: data stays permanent, a race stays a race, a database down stays unavailable
+    assert!(matches!(classified("22P05"), PortError::Unstorable { .. }));
+    assert!(matches!(
+        classified("40001"),
+        PortError::ConcurrentModification
+    ));
+    assert!(matches!(classified("57P01"), PortError::Unavailable { .. }));
 }

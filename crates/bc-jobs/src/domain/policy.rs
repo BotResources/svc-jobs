@@ -235,7 +235,10 @@ impl RetryPolicy {
         let span = backoff.saturating_mul(self.jitter_span_basis_points) / BASIS;
         let jittered = backoff - span + (span.saturating_mul(2).saturating_mul(jitter.0) / BASIS);
         let hint = retry_after_hint.map_or(0, |hint| hint.num_milliseconds());
-        failed_at + TimeDelta::milliseconds(jittered.max(hint))
+        // A due time past the calendar is the end of the calendar, never a panic.
+        failed_at
+            .checked_add_signed(TimeDelta::milliseconds(jittered.max(hint)))
+            .unwrap_or(DateTime::<Utc>::MAX_UTC)
     }
 }
 

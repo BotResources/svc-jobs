@@ -13,14 +13,27 @@ headings are plain `## x.y.z` (the `0.0.0-dev` placeholder maps to
 ### Fixed
 
 - `domain::keys`: the display texts (`DisplayName`, `RunnerVersion`,
-  `StepLabel`, `LogMessage`) drop U+0000, which PostgreSQL cannot store, before
-  they are trimmed and bounded. The keys (`RunnerTypeKey`, `ProducerKey`,
+  `StepLabel`, `LogMessage`) drop U+0000 before they are trimmed and bounded:
+  no text Jobs keeps holds one. The keys (`RunnerTypeKey`, `ProducerKey`,
   `InstanceKey`, `ReasonCode`) still refuse it.
-- `RunFailureReport::new` drops U+0000 from every string and every key of
-  `params` and `diagnostic`; the shape and the other values are kept.
+- `RunFailureReport::new` drops U+0000 from every string value of `params` and
+  `diagnostic`, and turns it into U+FFFD in every key, adding U+FFFD until the
+  key is one of its own: the shape, every entry and every other value are kept,
+  and two keys that differed only by a NUL stay two keys.
+- `RunFailureReport::new` keeps a retry-after hint above
+  `RETRY_AFTER_CEILING` (366 days) at the ceiling instead of keeping a value no
+  duration nor store could hold; `retry_after()` can no longer panic.
+  `RetryPolicy::due_at` gives the last representable instant instead of
+  panicking past it.
 
 ### Added
 
+- `domain::keys::ResolutionNote`: the note a Requester gives with the failure it
+  declares, without U+0000, neither trimmed nor bounded.
+- `domain::run::failure::RETRY_AFTER_CEILING` and
+  `RunFailureReport::declared_retry_after(seconds)`, which reads any `i64` a
+  runner sends as a duration without a panic (saturating; `new` then bounds or
+  refuses it).
 - `ports::PortError::Unstorable { detail }` (`unstorable_value`): the store
   refused a value as data it cannot hold. The same value is refused on every
   attempt.

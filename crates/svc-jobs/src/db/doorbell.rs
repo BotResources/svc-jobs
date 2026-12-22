@@ -107,5 +107,5 @@ async fn stage_ring<P: Serialize>(
         .map_err(|error| unavailable(error.to_string()))?;
     stage(&mut *tx, &record)
         .await
-        .map_err(|error| unavailable(error.to_string()))
+        .map_err(super::hydrate::outbox_unavailable)
 }

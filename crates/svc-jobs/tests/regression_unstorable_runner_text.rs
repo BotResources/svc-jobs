@@ -21,6 +21,12 @@ const WITHOUT_NUL: &str = "segfault at 0x0core dumped";
 /// error of the database that no redelivery can ever change.
 const BEFORE_POSTGRES_TIME: &str = "-5000-01-01T00:00:00Z";
 
+/// Past the largest PostgreSQL `interval` (its time part is 2^63 microseconds).
+const BEYOND_POSTGRES_INTERVAL_SECONDS: i64 = 10_000_000_000_000;
+
+/// The longest retry-after hint Jobs keeps: 366 days.
+const RETRY_AFTER_CEILING_SECONDS: i64 = 366 * 86_400;
+
 struct LiveRun<'a> {
     fixture: &'a JobsFixture,
     instance: FakeRunner<'a>,
@@ -62,17 +68,20 @@ impl LiveRun<'_> {
         assert!(
             reached,
             "the log of the Job never held {count} lines: {messages:?}; the log consumer holds \
-             {} frames, {} of them redelivered\nlogs:\n{}",
+             {} frames unsettled after {} deliveries\nlogs:\n{}",
             infra::log_frames_unacknowledged(self.fixture.nats()).await,
-            infra::log_frames_redelivered(self.fixture.nats()).await,
+            infra::log_deliveries(self.fixture.nats()).await,
             self.fixture.logs(),
         );
         messages
     }
 }
 
-async fn assert_log_consumer_settled(fixture: &JobsFixture) {
-    let settled = wait_until(QUIET, || async {
+/// The log durable settled every frame it was given at its first delivery: none is left
+/// unsettled, and across a quiet window it delivered exactly the frames sent since `before` —
+/// an immediate redelivery would have grown its delivery sequence past them.
+async fn assert_log_frames_delivered_once(fixture: &JobsFixture, before: i64, sent: i64) {
+    let settled = wait_until(LONG, || async {
         infra::log_frames_unacknowledged(fixture.nats()).await == 0
     })
     .await;
@@ -80,10 +89,28 @@ async fn assert_log_consumer_settled(fixture: &JobsFixture) {
         settled,
         "every log frame is settled, none left to come back"
     );
+    tokio::time::sleep(QUIET).await;
+    let delivered = infra::log_deliveries(fixture.nats()).await - before;
     assert_eq!(
-        infra::log_frames_redelivered(fixture.nats()).await,
-        0,
-        "no log frame is waiting for a redelivery\nlogs:\n{}",
+        delivered,
+        sent,
+        "each log frame was delivered once and never again\nlogs:\n{}",
+        fixture.logs(),
+    );
+}
+
+/// The status-side twin of `assert_log_frames_delivered_once`.
+async fn assert_status_frames_delivered_once(fixture: &JobsFixture, before: i64, sent: i64) {
+    let settled = wait_until(LONG, || async {
+        infra::status_frames_unacknowledged(fixture.nats()).await == 0
+    })
+    .await;
+    tokio::time::sleep(QUIET).await;
+    let delivered = infra::status_deliveries(fixture.nats()).await - before;
+    assert!(
+        settled && delivered == sent,
+        "each status frame is settled at its first delivery: {delivered} deliveries for {sent} \
+         frames, settled: {settled}\nlogs:\n{}",
         fixture.logs(),
     );
 }
@@ -93,6 +120,7 @@ async fn a_log_line_holding_a_nul_is_kept_without_it_and_settled_once() {
     // Given: a Job in progress on a live Instance
     let fixture = JobsFixture::start().await;
     let run = live_run(&fixture, "nul-log").await;
+    let before = infra::log_deliveries(fixture.nats()).await;
 
     // When: the runner logs a line holding a NUL, then a plain one
     run.instance
@@ -107,8 +135,8 @@ async fn a_log_line_holding_a_nul_is_kept_without_it_and_settled_once() {
     let messages = run.await_messages(2).await;
     assert_eq!(messages, vec![WITHOUT_NUL, "the runner goes on"]);
 
-    // Then: the frame was settled at its first delivery; nothing comes back for ever
-    assert_log_consumer_settled(&fixture).await;
+    // Then: each frame was settled at its first delivery; nothing comes back for ever
+    assert_log_frames_delivered_once(&fixture, before, 2).await;
     fixture.shutdown().await;
 }
 
@@ -118,7 +146,7 @@ async fn a_failure_report_holding_a_nul_fails_the_run_and_reaches_the_owner_with
     let fixture = JobsFixture::start().await;
     let events = EventLog::open(fixture.fabric()).await;
     let run = live_run(&fixture, "nul-failure").await;
-    let redelivered_before = infra::status_frames_redelivered(fixture.nats()).await;
+    let before = infra::status_deliveries(fixture.nats()).await;
 
     // When: the runner reports the Run failed with a diagnostic and parameters holding a NUL,
     // in a value and in a key
@@ -140,27 +168,18 @@ async fn a_failure_report_holding_a_nul_fails_the_run_and_reaches_the_owner_with
         .await;
 
     // Then: the status frame is settled at its first delivery
-    let settled = wait_until(LONG, || async {
-        infra::status_frames_unacknowledged(fixture.nats()).await == 0
-    })
-    .await;
-    let redelivered = infra::status_frames_redelivered(fixture.nats()).await;
-    assert!(
-        settled && redelivered == redelivered_before,
-        "the failure fact is settled once, not redelivered ({redelivered} frames redelivered)\n\
-         logs:\n{}",
-        fixture.logs(),
-    );
+    assert_status_frames_delivered_once(&fixture, before, 1).await;
 
     // Then: the terminal fact is not lost — the Job fails, and its owner gets the report with
-    // every NUL removed and nothing else changed
+    // no NUL left: dropped from the values, marked U+FFFD in the key so it stays a key of its
+    // own, and nothing else changed
     let failed = events.expect_one(wire::FACT_FAILED, run.job_id, LONG).await;
     let report = &failed.payload()["failure_report"];
     assert_eq!(report["reason_code"], json!("provider_refused"));
     assert_eq!(report["params"], json!({ "detail": WITHOUT_NUL }));
     assert_eq!(
         report["diagnostic"],
-        json!({ "stderr": [WITHOUT_NUL], "exitcode": 139 })
+        json!({ "stderr": [WITHOUT_NUL], "exit\u{FFFD}code": 139 })
     );
     gql::wait_for_status(&fixture.gql(), fixture.admin(), run.job_id, "FAILED", LONG).await;
 
@@ -175,6 +194,7 @@ async fn a_log_line_the_database_refuses_as_data_is_discarded_once_and_counted()
     let client = fixture.gql();
     let run = live_run(&fixture, "unstorable-log").await;
     assert_eq!(discarded_log_frames(&client).await, Vec::<f64>::new());
+    let before = infra::log_deliveries(fixture.nats()).await;
 
     // When: the runner logs a line stamped at a time PostgreSQL cannot hold, then a plain one
     run.instance
@@ -204,7 +224,57 @@ async fn a_log_line_the_database_refuses_as_data_is_discarded_once_and_counted()
         discarded_log_frames(&client).await,
         fixture.logs(),
     );
-    assert_log_consumer_settled(&fixture).await;
+    assert_log_frames_delivered_once(&fixture, before, 2).await;
+    fixture.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_failure_whose_retry_hint_overflows_every_duration_is_stored_with_the_runners_reason() {
+    // Given: two Jobs of one attempt in progress, on Instances of their own
+    let fixture = JobsFixture::start().await;
+    let client = fixture.gql();
+    let beyond_interval = live_run(&fixture, "hint-interval").await;
+    let beyond_duration = live_run(&fixture, "hint-duration").await;
+    let before = infra::status_deliveries(fixture.nats()).await;
+
+    // When: one runner asks to be retried later than a PostgreSQL interval reaches (about
+    // 9.2e12 seconds, refused 22008 since the overflow checks of PostgreSQL 17 and their
+    // back-patches), the other later than any duration reaches at all (`i64::MAX` seconds)
+    for (run, hint) in [
+        (&beyond_interval, BEYOND_POSTGRES_INTERVAL_SECONDS),
+        (&beyond_duration, i64::MAX),
+    ] {
+        run.instance
+            .fail_run(
+                &run.trigger,
+                "PERMANENT",
+                "provider_quota_exhausted",
+                Some(hint),
+            )
+            .await;
+    }
+
+    // Then: each failure fact is settled at its first delivery
+    assert_status_frames_delivered_once(&fixture, before, 2).await;
+
+    // Then: neither terminal fact is lost — each Job fails, its Run keeps the runner's reason,
+    // and the hint is kept at the longest delay Jobs schedules a retry after
+    for run in [&beyond_interval, &beyond_duration] {
+        gql::wait_for_status(&client, fixture.admin(), run.job_id, "FAILED", LONG).await;
+        let job = gql::job(&client, fixture.admin(), run.job_id).await;
+        let report = &job["runs"][0]["failureReport"];
+        assert_eq!(report["kind"], json!("PERMANENT"), "{job}");
+        assert_eq!(
+            report["reasonCode"],
+            json!("provider_quota_exhausted"),
+            "{job}"
+        );
+        assert_eq!(
+            report["retryAfterSeconds"],
+            json!(RETRY_AFTER_CEILING_SECONDS),
+            "{job}"
+        );
+    }
     fixture.shutdown().await;
 }
 

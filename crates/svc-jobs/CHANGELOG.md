@@ -27,14 +27,40 @@ published contract or the schema; no migration.
   the frame, which came back at once, one ERROR line per delivery. The NUL is
   now dropped where display text and failure reports are built and the rest of
   the text is kept: the log line is stored, and the failure fact fails the Run
-  as the runner reported it, its report reaching the owner without the NUL.
+  as the runner reported it, its report reaching the owner without the NUL (a
+  NUL in a report key becomes U+FFFD, so no entry is lost).
+- A fail command (`integration.cmd.jobs.job.fail` v1, v2, v3) whose note holds
+  a NUL was lost: the note went into the `job.failed` event, its staging was
+  refused, and the Job stayed `PENDING` with no outcome for its producer. The
+  note now reaches the owner without the NUL, and a repeated v3 fail gets the
+  failure again with its own note cleaned the same way.
+- A creation whose configuration or payload holds a value the store cannot
+  hold (a NUL in a string) got no outcome. It is now rejected with
+  `creation_rejected` under the published reason `malformed_payload`, its
+  lineage and its calling Run answered like any other refusal. The producer's
+  configuration and payload are never rewritten.
+- A runner failure whose `retry_after_seconds` was past what a PostgreSQL
+  interval holds (about 9.2e12 seconds) was discarded, and past `i64::MAX / 1000`
+  it panicked the status consumer, which restarted and was handed the same
+  frame again. The hint is now kept at 366 days, the longest delay Jobs
+  schedules a retry after, and the failure is stored with the runner's reason.
 - A value the database refuses as data (SQLSTATE class 22: a NUL, a timestamp
-  out of PostgreSQL's range…) is a permanent refusal, no longer an
-  infrastructure fault. A runner fact carrying one is terminated at its first
+  or an interval out of PostgreSQL's range…) is a permanent refusal, no longer
+  an infrastructure fault. A runner fact carrying one is terminated at its first
   delivery and counted in `jobs_runner_facts_discarded_total`; an integration
-  command carrying one is acknowledged and discarded with a warning, and no
-  rejection is answered for it. Both were redelivered for ever before. The
+  command carrying one is terminated and counted in
+  `jobs_commands_discarded_total`. Both were redelivered for ever before. The
   GraphQL surface answers it as before, with an internal error.
+- A write race while staging an integration event in the outbox (40001, 40P01)
+  is retried as contention, as for every other statement, instead of being read
+  as the database being down.
+
+### Added
+
+- `jobs_commands_discarded_total{verb}` on `/metrics` (`create`, `cancel`,
+  `finish`, `fail`, each series present from boot at 0): integration commands
+  terminated without being acted on nor answered, because the store refuses a
+  value they carry.
 
 ## 0.11.0 - 2026-12-10
 

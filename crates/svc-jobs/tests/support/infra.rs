@@ -56,6 +56,24 @@ pub async fn log_frames_redelivered(nats: &TestNats) -> i64 {
     redelivered(&consumer_info(nats, wire::LOG_STREAM, LOG_DURABLE).await)
 }
 
+/// Every delivery the status durable has made, redeliveries included: its consumer sequence
+/// grows by one per delivery and never falls back. `num_redelivered` cannot prove a frame was
+/// delivered once — it counts only the redelivered frames still waiting for their settlement,
+/// and drops back once they are settled.
+pub async fn status_deliveries(nats: &TestNats) -> i64 {
+    deliveries(&consumer_info(nats, wire::STATUS_STREAM, STATUS_DURABLE).await)
+}
+
+pub async fn log_deliveries(nats: &TestNats) -> i64 {
+    deliveries(&consumer_info(nats, wire::LOG_STREAM, LOG_DURABLE).await)
+}
+
+fn deliveries(info: &Value) -> i64 {
+    info["delivered"]["consumer_seq"]
+        .as_i64()
+        .unwrap_or_else(|| panic!("a consumer reports its delivery sequence: {info}"))
+}
+
 fn unacknowledged(info: &Value) -> i64 {
     info["num_ack_pending"].as_i64().unwrap_or_default()
         + info["num_pending"].as_i64().unwrap_or_default()
