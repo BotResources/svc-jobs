@@ -3,6 +3,7 @@ mod v1;
 mod v2;
 
 use bc_jobs::domain::job::Job;
+use bc_jobs::domain::keys::ResolutionNote;
 use bc_jobs::event::job::JobEvent;
 use br_core_events::EventMetadata;
 use br_core_integration::{EventCoords, IntegrationEvent};
@@ -39,7 +40,7 @@ pub fn rejection(
 pub fn of_event(
     event: &JobEvent,
     before: Option<&Job>,
-    note: Option<&str>,
+    note: Option<&ResolutionNote>,
 ) -> Result<Vec<Published>, ServiceError> {
     let mut published = Vec::new();
     published.extend(v1::of_event(event, before, note)?);
@@ -50,7 +51,7 @@ pub fn of_event(
 pub fn resolution_again(
     event: &JobEvent,
     job: &Job,
-    note: Option<&str>,
+    note: Option<&ResolutionNote>,
 ) -> Result<Vec<Published>, ServiceError> {
     v2::of_event(event, Some(job), note)
 }

@@ -10,6 +10,69 @@ PR on `scripts/check-changelog.sh`: whatever version sits in `Cargo.toml` must
 have a matching plain `## x.y.z` heading here (the `0.0.0-dev` placeholder maps
 to `## Unreleased`).
 
+## 0.11.1 - 2026-12-21
+
+Registry patch 0.11.1 of Jobs (`01a29943-3a69-7415-b4c5-a4ed51e84299`), fixing
+breach `01a29943-3a4d-7c98-8ab8-77e19d550b64`: a runner frame or an
+integration command holding a value PostgreSQL can never store is settled once,
+and answered where the contract owes an answer, instead of being redelivered
+without end. Built on
+contract-jobs 0.10.0 and bc-jobs 0.14.1. No change to the GraphQL surface, the
+published contract or the schema; no migration.
+
+### Fixed
+
+- A runner log line, a Step label or a failure report holding a NUL character
+  (U+0000) — a runner copying a process's binary output sends one — was
+  redelivered without end: PostgreSQL refuses a NUL in a `text` value and in a
+  `jsonb` string, Jobs read the refusal as an infrastructure fault and nak'ed
+  the frame, which came back at once, one ERROR line per delivery. The NUL is
+  now dropped where display text and failure reports are built and the rest of
+  the text is kept: the log line is stored, and the failure fact fails the Run
+  as the runner reported it, its report reaching the owner without the NUL (a
+  NUL in a report key becomes U+FFFD, so no entry is lost).
+- A fail command (`integration.cmd.jobs.job.fail` v1, v2, v3) whose note holds
+  a NUL was redelivered for ever: the note went into the `job.failed` event,
+  PostgreSQL refused to stage it, Jobs nak'ed the command as for an
+  infrastructure fault, and the Job stayed as it was, its producer getting no
+  outcome. The note now reaches the owner without the NUL, and a repeated v3
+  fail gets the failure again with its own note cleaned the same way.
+- A creation holding a NUL got no outcome and was redelivered for ever: in its
+  configuration or its payload, the Job could not be stored; in its runner
+  type, its producer or its source, Jobs refused the key but the rejection
+  named the refused value, NUL included, and could not be stored either. A
+  configuration or a payload the store cannot hold is now rejected with
+  `creation_rejected` under the published reason `malformed_payload`, its
+  lineage and its calling Run answered like any other refusal; the producer's
+  configuration and payload are never rewritten. A refused key is rejected as
+  before (`invalid_segment`), the rejection naming the refused value with
+  U+FFFD where its NUL was. The rejection params now echo `sourceBc` only when
+  it reads as a producer key: a source that does not names no source.
+- A runner failure whose `retry_after_seconds` was past what a PostgreSQL
+  interval holds (about 9.2e12 seconds) was redelivered for ever, PostgreSQL
+  refusing it on every delivery, and past `i64::MAX / 1000` it panicked the
+  status consumer, which restarted and was handed the same frame again. The
+  hint is now kept at 366 days, the longest delay Jobs schedules a retry after,
+  and the failure is stored with the runner's reason.
+- A value the database refuses as data (SQLSTATE class 22: a NUL, a timestamp
+  or an interval out of PostgreSQL's range…) is a permanent refusal, no longer
+  an infrastructure fault. A runner fact carrying one is terminated at its first
+  delivery and counted in `jobs_runner_facts_discarded_total`. An integration
+  command carrying one is answered where the contract owes an answer (above);
+  only one that still cannot be answered is terminated, and counted in
+  `jobs_commands_discarded_total`. Both were redelivered for ever before. The
+  GraphQL surface answers it as before, with an internal error.
+- A write race while staging an integration event in the outbox (40001, 40P01)
+  is retried as contention, as for every other statement, instead of being read
+  as the database being down.
+
+### Added
+
+- `jobs_commands_discarded_total{verb}` on `/metrics` (`create`, `cancel`,
+  `finish`, `fail`, each series present from boot at 0): integration commands
+  terminated without being acted on nor answered, because the store refuses a
+  value they carry.
+
 ## 0.11.0 - 2026-12-10
 
 Registry minor 0.11 of Jobs (patch 0.11.0, `01a25f57-ea16-73dd-9b02-023c425d00f8`):

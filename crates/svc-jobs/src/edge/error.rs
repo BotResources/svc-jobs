@@ -27,7 +27,9 @@ pub fn of_port(error: PortError) -> EdgeError {
         PortError::ConcurrentModification | PortError::TreeLockTimeout => {
             EdgeError::conflict().with_reason("concurrent_modification")
         }
-        PortError::Unavailable { detail } => EdgeError::internal(detail),
+        PortError::Unavailable { detail } | PortError::Unstorable { detail } => {
+            EdgeError::internal(detail)
+        }
     }
 }
 

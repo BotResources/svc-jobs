@@ -1,4 +1,5 @@
 pub mod dispatch_mode_offer;
+pub mod observability;
 pub mod runner_type_catalog;
 pub mod v3;
 
@@ -141,7 +142,7 @@ async fn create_outcome(
         },
     };
     match handled {
-        Ok(outcome) => settle(outcome),
+        Ok(outcome) => settle(Verb::Create, outcome),
         Err(error) => {
             let Some(job_id) = declared_job_id(&payload) else {
                 tracing::warn!(
@@ -155,7 +156,10 @@ async fn create_outcome(
                 job_id = %job_id,
                 "a job creation carried an unreadable payload, answered by a rejection"
             );
-            settle(create::reject_malformed(jobs, job_id, metadata).await)
+            settle(
+                Verb::Create,
+                create::reject_malformed(jobs, job_id, metadata).await,
+            )
         }
     }
 }
@@ -181,7 +185,10 @@ pub async fn consume_cancellations(
             Ok(command) => {
                 let payload = command.payload.clone();
                 let metadata = command.metadata.clone();
-                settle(cancel(&jobs, &payload, version, &metadata).await)
+                settle(
+                    Verb::Cancel,
+                    cancel(&jobs, &payload, version, &metadata).await,
+                )
             }
         };
         acknowledge(delivery, outcome).await;
@@ -220,7 +227,10 @@ pub async fn consume_completions(
             Ok(command) => {
                 let payload = command.payload.clone();
                 let metadata = command.metadata.clone();
-                settle(finish(&jobs, &payload, version, &metadata).await)
+                settle(
+                    Verb::Finish,
+                    finish(&jobs, &payload, version, &metadata).await,
+                )
             }
         };
         acknowledge(delivery, outcome).await;
@@ -258,7 +268,7 @@ pub async fn consume_failures(
             Ok(command) => {
                 let payload = command.payload.clone();
                 let metadata = command.metadata.clone();
-                settle(fail(&jobs, &payload, version, &metadata).await)
+                settle(Verb::Fail, fail(&jobs, &payload, version, &metadata).await)
             }
         };
         acknowledge(delivery, outcome).await;
@@ -283,7 +293,7 @@ async fn fail(
     .await
 }
 
-fn settle(outcome: Result<(), ServiceError>) -> MessageOutcome {
+fn settle(verb: Verb, outcome: Result<(), ServiceError>) -> MessageOutcome {
     match outcome {
         Ok(()) => MessageOutcome::Ack,
         Err(ServiceError::Infra(detail)) => {
@@ -293,6 +303,17 @@ fn settle(outcome: Result<(), ServiceError>) -> MessageOutcome {
         Err(ServiceError::Contended(_)) => {
             tracing::debug!("an integration command was contended, redelivered");
             MessageOutcome::Nak(None)
+        }
+        Err(ServiceError::Unstorable(detail)) => {
+            // Refused on every delivery: terminated, like a command that cannot be
+            // decoded, and counted, since its producer gets no answer.
+            observability::discarded(verb);
+            tracing::warn!(
+                detail,
+                "an integration command holds a value the store cannot hold, terminated \
+                 and discarded"
+            );
+            MessageOutcome::Term
         }
         Err(refused) => {
             tracing::info!(
@@ -314,3 +335,6 @@ async fn acknowledge<T>(delivery: br_util_nats_fabric::Delivered<T>, outcome: Me
         tracing::warn!(error = %error, "acknowledging an integration command failed");
     }
 }
+
+#[cfg(test)]
+mod tests;

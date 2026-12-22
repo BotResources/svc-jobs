@@ -227,9 +227,41 @@ pub fn is_write_race(error: &sqlx::Error) -> bool {
     })
 }
 
+/// SQLSTATE class 22, data exception: PostgreSQL refused a value of the
+/// statement as data — a NUL in a `text` value (22021) or in a `jsonb` string
+/// (22P05), a timestamp or an interval out of its range (22008). The same value
+/// is refused on every attempt, so the failure is never a fault of the database
+/// that a retry could outlast. The domain keeps no NUL in any text (bc-jobs
+/// `domain::storable`) and bounds the retry hint, so this is the backstop for a
+/// value nothing upstream anticipated.
+const DATA_EXCEPTION_CLASS: &str = "22";
+
+pub fn is_data_exception(error: &sqlx::Error) -> bool {
+    error
+        .as_database_error()
+        .and_then(|database| database.code())
+        .is_some_and(|code| code.starts_with(DATA_EXCEPTION_CLASS))
+}
+
+/// The port funnel of an outbox statement: its SQL failure is classified by
+/// `unavailable`, anything else is the store being unavailable.
+pub fn outbox_unavailable(error: br_util_nats_fabric::OutboxStoreError) -> PortError {
+    match error {
+        br_util_nats_fabric::OutboxStoreError::Sql(sql) => unavailable(sql),
+        other => PortError::Unavailable {
+            detail: other.to_string(),
+        },
+    }
+}
+
 pub fn unavailable(error: sqlx::Error) -> PortError {
     if is_write_race(&error) {
         return PortError::ConcurrentModification;
+    }
+    if is_data_exception(&error) {
+        return PortError::Unstorable {
+            detail: error.to_string(),
+        };
     }
     PortError::Unavailable {
         detail: error.to_string(),

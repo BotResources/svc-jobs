@@ -22,5 +22,6 @@ pub mod references;
 pub mod requester;
 pub mod run;
 pub mod runner;
+mod storable;
 pub mod unreadable_request;
 mod wire;

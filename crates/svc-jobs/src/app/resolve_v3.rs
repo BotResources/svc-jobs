@@ -2,6 +2,7 @@ use bc_jobs::JobsError;
 use bc_jobs::commands::job::resolution::{FailJob, FinishJob};
 use bc_jobs::domain::ids::{CommandId, JobId, ResolutionId};
 use bc_jobs::domain::job::Job;
+use bc_jobs::domain::keys::ResolutionNote;
 use bc_jobs::domain::ownership::{ActorRef, CancelRequester, ResolutionRequester};
 use bc_jobs::domain::requester::{ActsFor, Caller, Requester};
 use br_core_events::EventMetadata;
@@ -99,8 +100,9 @@ async fn try_fail(
 ) -> Result<(), ServiceError> {
     let job = jobs.require(JobId::new(wire.job_id)?).await?;
     let requester = resolution_requester(jobs, &job, wire.acting(), metadata).await?;
+    let note = wire.note.as_deref().map(ResolutionNote::new);
     if let Some(first) = job.repeat_of_fail(command_id, &requester)? {
-        return repeat::resolution_again(jobs, &first, &job, wire.note.as_deref(), metadata).await;
+        return repeat::resolution_again(jobs, &first, &job, note.as_ref(), metadata).await;
     }
     let result = job.declare_failed(FailJob {
         resolution_id: ResolutionId::new(jobs.ids.next())?,
@@ -110,7 +112,7 @@ async fn try_fail(
     jobs.commit(
         vec![
             JobChange::new(id, Some(job), result.events)
-                .with_note(wire.note.clone())
+                .with_note(note)
                 .remembering(Some(command_id)),
         ],
         metadata,

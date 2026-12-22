@@ -179,8 +179,7 @@ async fn apply_change(
         apply::command_memory::remember(tx, change.job_id, command_id).await?;
     }
     for (event_id, event) in &recorded {
-        let published =
-            integration::of_event(event, change.before.as_ref(), change.note.as_deref())?;
+        let published = integration::of_event(event, change.before.as_ref(), change.note.as_ref())?;
         for (position, published) in published.into_iter().enumerate() {
             let event_id = if position == 0 {
                 event_id.as_uuid()
@@ -188,16 +187,12 @@ async fn apply_change(
                 ids.next()
             };
             let record = integration::record(published, ids.next(), event_id, metadata, at)?;
-            stage(&mut *tx, &record)
-                .await
-                .map_err(|error| ServiceError::Infra(error.to_string()))?;
+            stage(&mut *tx, &record).await?;
         }
     }
     for answer in &change.answers {
         let record = integration::record(answer.clone(), ids.next(), ids.next(), metadata, at)?;
-        stage(&mut *tx, &record)
-            .await
-            .map_err(|error| ServiceError::Infra(error.to_string()))?;
+        stage(&mut *tx, &record).await?;
     }
     tell_callers(
         tx,

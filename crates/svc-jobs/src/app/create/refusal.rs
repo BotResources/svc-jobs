@@ -1,5 +1,6 @@
 use bc_jobs::JobsError;
 use bc_jobs::domain::ids::RunId;
+use bc_jobs::domain::keys::ProducerKey;
 use bc_jobs::domain::requester::Requester;
 use bc_jobs::domain::runner::call_notices::CallNotices;
 use br_core_events::EventMetadata;
@@ -21,18 +22,54 @@ pub async fn reject_malformed(
     write::publish_rejection(
         &jobs.store,
         jobs.ids.as_ref(),
-        CreationRefusal {
-            job_id,
-            lineage: Lineage::declared(job_id, None, None),
-            reason_code: REASON_MALFORMED_PAYLOAD,
-            params: json!({ "jobId": job_id }),
-            notice: None,
-        },
+        malformed(job_id, Lineage::declared(job_id, None, None), None),
         metadata,
         jobs.clock.now(),
     )
     .await?;
     Ok(())
+}
+
+/// A creation Jobs read but whose own values the store cannot hold — a NUL in
+/// its configuration or its payload — is answered under the same published
+/// reason as a payload Jobs cannot read. Unlike `reject_malformed`, the command
+/// was read: its lineage and its calling Run are known and answered. The
+/// params name the Job only, never a value of the producer, which may be the
+/// one the store refused.
+pub(super) async fn reject_unstorable(
+    jobs: &Jobs,
+    wire: &CreateJobV3,
+    metadata: &EventMetadata,
+    caller: Option<RunId>,
+) -> Result<(), ServiceError> {
+    let lineage = Lineage::declared(wire.job_id, wire.parent_job_id, wire.initial_job_id);
+    let notice = refusal_notice(wire, REASON_MALFORMED_PAYLOAD, metadata, caller);
+    let woke = write::publish_rejection(
+        &jobs.store,
+        jobs.ids.as_ref(),
+        malformed(wire.job_id, lineage, notice),
+        metadata,
+        jobs.clock.now(),
+    )
+    .await?;
+    if woke {
+        jobs.start_due_restarts().await;
+    }
+    Ok(())
+}
+
+fn malformed(
+    job_id: uuid::Uuid,
+    lineage: Lineage,
+    notice: Option<RefusalNotice>,
+) -> CreationRefusal<'static> {
+    CreationRefusal {
+        job_id,
+        lineage,
+        reason_code: REASON_MALFORMED_PAYLOAD,
+        params: json!({ "jobId": job_id }),
+        notice,
+    }
 }
 
 pub(super) fn caller_of(requester: &Requester) -> Option<RunId> {
@@ -100,6 +137,16 @@ fn published_code(refusal: &JobsError) -> &'static str {
     }
 }
 
+/// The source a producer named is echoed once it reads as a producer key: a
+/// value that does not identifies no source, and may be one the store cannot
+/// hold (a NUL). When that value is the refusal, the refusal names it itself,
+/// in a form the store holds.
+fn source_bc(wire: &CreateJobV3) -> Option<ProducerKey> {
+    wire.source_bc
+        .as_deref()
+        .and_then(|bc| ProducerKey::new(bc).ok())
+}
+
 fn rejection_params(wire: &CreateJobV3, refusal: &JobsError) -> Value {
     let mut params = refusal.params();
     if let Some(fields) = params.as_object_mut() {
@@ -107,8 +154,8 @@ fn rejection_params(wire: &CreateJobV3, refusal: &JobsError) -> Value {
         if let Some(entity_id) = wire.source_entity_id {
             fields.insert("sourceEntityId".to_owned(), json!(entity_id));
         }
-        if let Some(bc) = &wire.source_bc {
-            fields.insert("sourceBc".to_owned(), json!(bc));
+        if let Some(bc) = source_bc(wire) {
+            fields.insert("sourceBc".to_owned(), json!(bc.as_str()));
         }
     }
     params

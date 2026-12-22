@@ -64,6 +64,22 @@ fn a_runner_hint_may_lengthen_the_delay() {
 }
 
 #[test]
+fn a_due_time_past_the_calendar_is_the_end_of_the_calendar() {
+    // Given: a failure at the very end of what a timestamp holds
+    let policy = RetryPolicy::default();
+    let last = DateTime::<Utc>::MAX_UTC - TimeDelta::seconds(1);
+    // When: a retry is due a year later
+    let due = policy.due_at(
+        last,
+        AttemptNumber::FIRST,
+        Jitter::MIDPOINT,
+        Some(crate::domain::run::failure::RETRY_AFTER_CEILING),
+    );
+    // Then: the due time is the last instant, never a panic
+    assert_eq!(due, DateTime::<Utc>::MAX_UTC);
+}
+
+#[test]
 fn a_runner_hint_may_never_shorten_the_delay() {
     // Given: a first-attempt backoff of ten seconds
     let policy = RetryPolicy::default();

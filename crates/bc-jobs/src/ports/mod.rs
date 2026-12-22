@@ -28,6 +28,11 @@ pub enum PortError {
     TreeLockTimeout,
     #[error("dependency_unavailable")]
     Unavailable { detail: String },
+    /// The store refused a value it was given as data it cannot hold. The same
+    /// value is refused on every attempt: the failure is permanent, not a
+    /// dependency being down.
+    #[error("unstorable_value")]
+    Unstorable { detail: String },
     #[error("stored_state_rejected")]
     StoredStateRejected(#[from] JobsError),
 }

@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::domain::keys::ReasonCode;
+use crate::domain::storable;
 use crate::domain::wire::db_string_serde;
 use crate::error::JobsError;
 
@@ -12,6 +13,13 @@ pub const CLAIM_LOST: &str = "claim_lost";
 pub const TRIGGER_STRANDED: &str = "trigger_stranded";
 pub const PASSPORT_REQUIRED: &str = "passport_required";
 pub const TRIGGER_TERMINATED: &str = "trigger_terminated";
+
+/// The longest a runner's retry-after hint postpones the next attempt: 366
+/// days. A hint says when a provider will serve again — a rate-limit window, a
+/// daily, monthly or yearly quota — and no such period is longer than a year;
+/// a later hint is kept at this ceiling. The ceiling never shortens the delay
+/// the retry policy computes on its own: the due time is the later of the two.
+pub const RETRY_AFTER_CEILING: TimeDelta = TimeDelta::days(366);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -77,7 +85,9 @@ impl RunFailureReport {
         guard_object("diagnostic", &diagnostic)?;
         let retry_after_seconds = match retry_after {
             None => None,
-            Some(hint) if hint >= TimeDelta::zero() => Some(hint.num_seconds()),
+            Some(hint) if hint >= TimeDelta::zero() => {
+                Some(hint.min(RETRY_AFTER_CEILING).num_seconds())
+            }
             Some(_) => {
                 return Err(JobsError::InvalidDuration {
                     field: "retry_after",
@@ -87,9 +97,20 @@ impl RunFailureReport {
         Ok(Self {
             kind,
             reason_code,
-            params,
-            diagnostic,
+            params: storable::json(params),
+            diagnostic: storable::json(diagnostic),
             retry_after_seconds,
+        })
+    }
+
+    /// A hint declared in whole seconds, as a duration — whatever `i64` the runner
+    /// sent, never a panic: past what a duration holds it saturates, and `new`
+    /// keeps it at the ceiling, or refuses it when it is negative.
+    pub fn declared_retry_after(seconds: i64) -> TimeDelta {
+        TimeDelta::try_seconds(seconds).unwrap_or(if seconds < 0 {
+            TimeDelta::MIN
+        } else {
+            TimeDelta::MAX
         })
     }
 
@@ -120,7 +141,8 @@ impl RunFailureReport {
     }
 
     pub fn retry_after(&self) -> Option<TimeDelta> {
-        self.retry_after_seconds.map(TimeDelta::seconds)
+        self.retry_after_seconds
+            .map(|seconds| TimeDelta::seconds(seconds.clamp(0, RETRY_AFTER_CEILING.num_seconds())))
     }
 }
 
@@ -169,6 +191,38 @@ mod tests {
     }
 
     #[test]
+    fn a_nul_is_dropped_from_every_value_and_marked_in_every_key_of_the_report() {
+        // Given: a runner that copied binary output into its report — a NUL in a value, in a
+        // nested value, in an array and in a key
+        // When: the report is built
+        let report = RunFailureReport::new(
+            RunFailureKind::Permanent,
+            ReasonCode::new("provider_refused").unwrap(),
+            json!({ "detail": "core\u{0}dumped" }),
+            json!({
+                "stderr": ["x\u{0}y", { "deep": "\u{0}z" }],
+                "exit\u{0}code": 139,
+                "signalled": true,
+                "core": null,
+            }),
+            None,
+        )
+        .unwrap();
+        // Then: no NUL is left — dropped from the values, marked in the key so it stays a key
+        // of its own — and nothing else moved
+        assert_eq!(report.params(), &json!({ "detail": "coredumped" }));
+        assert_eq!(
+            report.diagnostic(),
+            &json!({
+                "stderr": ["xy", { "deep": "z" }],
+                "exit\u{FFFD}code": 139,
+                "signalled": true,
+                "core": null,
+            })
+        );
+    }
+
+    #[test]
     fn a_report_whose_params_are_not_an_object_is_refused() {
         let result = RunFailureReport::new(
             RunFailureKind::Transient,
@@ -193,6 +247,55 @@ mod tests {
             result,
             Err(JobsError::NotAJsonObject {
                 field: "diagnostic"
+            })
+        );
+    }
+
+    #[test]
+    fn a_retry_hint_past_the_ceiling_is_kept_at_the_ceiling() {
+        // Given: hints a year away, past it, and past anything a duration holds
+        for (declared, kept) in [
+            (TimeDelta::days(366), RETRY_AFTER_CEILING),
+            (TimeDelta::days(367), RETRY_AFTER_CEILING),
+            (
+                RunFailureReport::declared_retry_after(10_000_000_000_000),
+                RETRY_AFTER_CEILING,
+            ),
+            (
+                RunFailureReport::declared_retry_after(i64::MAX),
+                RETRY_AFTER_CEILING,
+            ),
+            (TimeDelta::seconds(90), TimeDelta::seconds(90)),
+        ] {
+            // When: the report is built
+            let report = RunFailureReport::new(
+                RunFailureKind::Transient,
+                ReasonCode::new("provider_quota_exhausted").unwrap(),
+                json!({}),
+                json!({}),
+                Some(declared),
+            )
+            .unwrap();
+            // Then: the failure is kept, its hint bounded by the longest delay Jobs schedules
+            assert_eq!(report.retry_after(), Some(kept), "{declared:?}");
+        }
+    }
+
+    #[test]
+    fn a_hint_below_what_a_duration_holds_is_still_negative_and_refused() {
+        // Given: the most negative hint a runner can send
+        let declared = RunFailureReport::declared_retry_after(i64::MIN);
+        // When/Then: saturating never turns it into a positive delay
+        assert_eq!(
+            RunFailureReport::new(
+                RunFailureKind::Transient,
+                ReasonCode::new("provider_rate_limited").unwrap(),
+                json!({}),
+                json!({}),
+                Some(declared),
+            ),
+            Err(JobsError::InvalidDuration {
+                field: "retry_after"
             })
         );
     }

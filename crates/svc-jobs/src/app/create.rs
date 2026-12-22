@@ -20,7 +20,7 @@ mod refusal;
 mod repeat;
 
 pub use refusal::reject_malformed;
-use refusal::{caller_of, reject};
+use refusal::{caller_of, reject, reject_unstorable};
 use repeat::queued_again;
 
 use super::quota::gate as quota;
@@ -259,6 +259,18 @@ async fn decide(
                     | JobsError::PayloadNotUploaded
                     | JobsError::PayloadUploaderMismatch),
                 )) => reject(jobs, wire, &refusal, metadata, caller).await,
+                // The store refused a value of the creation itself, its configuration or
+                // its payload: the same creation is refused on every delivery, so it is
+                // answered once, like a payload Jobs cannot read.
+                Err(ServiceError::Unstorable(detail)) => {
+                    tracing::warn!(
+                        detail,
+                        job_id = %wire.job_id,
+                        "a job creation holds a value the store cannot hold, answered by a \
+                         rejection"
+                    );
+                    reject_unstorable(jobs, wire, metadata, caller).await
+                }
                 settled => settled,
             }
         }

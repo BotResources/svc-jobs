@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{acknowledge, declared_job_id, settle};
+use super::{Verb, acknowledge, declared_job_id, settle};
 use crate::app::{Jobs, create, resolve_v3};
 use crate::error::ServiceError;
 use crate::supervision::{Established, Supervisor};
@@ -125,14 +125,20 @@ async fn create_v4_outcome(
     metadata: &EventMetadata,
 ) -> MessageOutcome {
     match serde_json::from_value::<CreateJobV4>(payload.clone()) {
-        Ok(command) => settle(create::handle_v4(jobs, &command, metadata).await),
+        Ok(command) => settle(
+            Verb::Create,
+            create::handle_v4(jobs, &command, metadata).await,
+        ),
         Err(error) => unreadable_creation(jobs, &payload, &error, metadata).await,
     }
 }
 
 async fn create_outcome(jobs: &Jobs, payload: Value, metadata: &EventMetadata) -> MessageOutcome {
     match serde_json::from_value::<CreateJobV3>(payload.clone()) {
-        Ok(command) => settle(create::handle_v3(jobs, &command, metadata).await),
+        Ok(command) => settle(
+            Verb::Create,
+            create::handle_v3(jobs, &command, metadata).await,
+        ),
         Err(error) => unreadable_creation(jobs, &payload, &error, metadata).await,
     }
 }
@@ -148,7 +154,10 @@ async fn unreadable_creation(
         return MessageOutcome::Term;
     };
     tracing::warn!(error = %error, job_id = %job_id, "a job creation carried an unreadable payload, answered by a rejection");
-    settle(create::reject_malformed(jobs, job_id, metadata).await)
+    settle(
+        Verb::Create,
+        create::reject_malformed(jobs, job_id, metadata).await,
+    )
 }
 
 async fn consume_cancellations(
@@ -165,6 +174,7 @@ async fn consume_cancellations(
             let jobs = Arc::clone(&jobs);
             async move {
                 settle(
+                    Verb::Cancel,
                     resolve_v3::cancel(&jobs, &payload, CommandId::new(command_id), &metadata)
                         .await,
                 )
@@ -188,6 +198,7 @@ async fn consume_completions(
             let jobs = Arc::clone(&jobs);
             async move {
                 settle(
+                    Verb::Finish,
                     resolve_v3::finish(&jobs, &payload, CommandId::new(command_id), &metadata)
                         .await,
                 )
@@ -211,6 +222,7 @@ async fn consume_failures(
             let jobs = Arc::clone(&jobs);
             async move {
                 settle(
+                    Verb::Fail,
                     resolve_v3::fail(&jobs, &payload, CommandId::new(command_id), &metadata).await,
                 )
             }
