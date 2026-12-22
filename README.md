@@ -36,17 +36,19 @@ is accepted whatever its actor, in versions 1, 2 and 3 of the commands. Only the
 lifecycle of the Job is checked. The publish permissions of the NATS fabric are
 what keeps a sender out.
 
-A cancel also reaches the live Jobs below the cancelled one, including those
-that a Run requested. Such a sender therefore stops them by cancelling a Job
-above them. On a Job that has already ended, only a version 3 cancel does this:
-it leaves that Job as it is and cancels the live Jobs below it. A version 1 or
-version 2 cancel changes nothing there.
+A cancel also reaches the live Jobs below the cancelled one and the live
+restart Jobs that stem from it, including those that a Run requested. Such a
+sender therefore stops them by cancelling a Job above them. On a Job that has
+already ended, only a version 3 cancel does this: the Job keeps its resolution,
+the live Jobs are cancelled, and the Runs of that Job and of the Jobs below it
+leave the agent directory, with their agents, mail addresses and saved state, as
+on any cancel. A new version 1 or version 2 cancel changes nothing there.
 
-The rights on a Job that a Run requested are different. While it is live, a
-finish or a fail of that Job is taken only from that Run, or from a Run that acts
-for it. A cancel of that Job is taken from these, from the runner that works it,
-from an administrator, and from the user it runs for. A command on that Job that
-names no Run is refused.
+The rights on a Job that a Run requested are different. A finish or a fail of
+that Job is taken only from that Run while the Run is live, or from a Run that
+acts for it. A cancel of that Job is taken from these, from the runner that works
+it, from an administrator, and from the user it runs for. A command on that Job
+that names no Run is refused.
 
 Jobs also ends Jobs by its own rules. It finishes a called Job that the calling
 Run left unfinished after it got the answer. It fails a Job after a terminal Run

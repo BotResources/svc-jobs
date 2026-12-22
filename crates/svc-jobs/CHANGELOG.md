@@ -42,9 +42,12 @@ service.
 - A version 3 cancel that names no Run on an already ended Job of a service is
   now answered as accepted to any sender. Before, another actor got
   `not_requester`, and a Job stored without a recorded actor got `job_terminal`.
-  The ended Job is left as it is, but the cancel cascades: it cancels the live
-  Jobs below it, including those that a Run requested. A version 1 or version 2
-  cancel still changes nothing on an ended Job.
+  The ended Job keeps its resolution, but the cancel does what any cancel does:
+  it cancels the live Jobs below it and the live restart Jobs that stem from it,
+  including those that a Run requested, and it removes the Runs of that Job and
+  of the Jobs below it from the agent directory, with their agents, mail
+  addresses and saved state. A new version 1 or version 2 cancel still changes
+  nothing on an ended Job.
 - On a live Job of a service, the same cascade is now open to any sender that
   names no Run in versions 1 and 3, as it already was in version 2.
 - A creation sent again under another actor is the same declaration and is
