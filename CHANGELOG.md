@@ -33,11 +33,17 @@ service.
 - A version 1 finish, fail or cancel of a Job that a Run requested is now
   refused even when it is signed by the actor that declared the Job: a version 1
   command names no Run. Version 1 has no rejection answer, so the command is
-  acknowledged and nothing changes. Runs, runners, administrators and users keep
-  the rights they had.
-- A version 3 cancel of an already ended Job that was stored without a recorded
-  actor is answered as accepted, like on every other Job of a service. Before,
-  it was refused with `job_terminal`.
+  acknowledged and nothing changes. For commands on the Job that a Run
+  requested itself, Runs, runners, administrators and users keep the rights they
+  had. A cancel of a Job above it still reaches it.
+- A version 3 cancel that names no Run on an already ended Job of a service is
+  now answered as accepted to any sender. Before, another actor got
+  `not_requester`, and a Job stored without a recorded actor got `job_terminal`.
+  The ended Job is left as it is, but the cancel cascades: it cancels the live
+  Jobs below it, including those that a Run requested. A version 1 or version 2
+  cancel still changes nothing on an ended Job.
+- On a live Job of a service, the same cascade is now open to any sender that
+  names no Run in versions 1 and 3, as it already was in version 2.
 - A creation sent again under another actor is the same declaration and is
   absorbed. Before, it was rejected with `id_reuse`.
 - A payload kept by Jobs that a service uploaded serves the creation of any
@@ -55,6 +61,19 @@ service.
   the payload the Job inherits. Such an upload is now judged against the
   inherited payload: an identical one is absorbed, any other is refused with
   `payload_already_uploaded`.
+
+### Rollout
+
+- No migration.
+- 0.11.1 and 0.12.0 pods share the durable consumers. During the overlap, an old
+  pod still applies the old rule to the commands it takes: it ignores a version 1
+  command without an answer, rejects a version 3 command with `not_requester`,
+  and rejects a creation with `id_reuse` or `payload_uploader_mismatch`. It also
+  still accepts a version 1 command on a Job of a Run from the actor that
+  declared it. A caller relies on the new rule only after all pods run 0.12.0.
+- A second payload that was stored earlier under the id of a manual retry or of a
+  restart, by 0.11.1 or by an old pod during the overlap, is still served to the
+  runner of that Job. No stored payload is removed.
 
 ## 0.11.1 - 2026-12-21
 

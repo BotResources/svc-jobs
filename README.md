@@ -36,14 +36,28 @@ is accepted whatever its actor, in versions 1, 2 and 3 of the commands. Only the
 lifecycle of the Job is checked. The publish permissions of the NATS fabric are
 what keeps a sender out.
 
-A Job that a Run requested is different. It is finished and failed only by that
-Run while it is live, or by a Run that acts for it. It is cancelled by these, by
-the runner that works it, by an administrator, or by the user it runs for. A
-command without an acting Run is refused.
+A cancel also reaches the live Jobs below the cancelled one, including those
+that a Run requested. Such a sender therefore stops them by cancelling a Job
+above them. On a Job that has already ended, only a version 3 cancel does this:
+it leaves that Job as it is and cancels the live Jobs below it. A version 1 or
+version 2 cancel changes nothing there.
 
-The same holds for a payload kept by Jobs: one that a service uploaded serves any
-service, and one that a Run uploaded serves only that Run. The upload itself
-needs a service Passport or a Run.
+The rights on a Job that a Run requested are different. While it is live, a
+finish or a fail of that Job is taken only from that Run, or from a Run that acts
+for it. A cancel of that Job is taken from these, from the runner that works it,
+from an administrator, and from the user it runs for. A command on that Job that
+names no Run is refused.
+
+Jobs also ends Jobs by its own rules. It finishes a called Job that the calling
+Run left unfinished after it got the answer. It fails a Job after a terminal Run
+failure or after the inactivity timeout. It cancels under quota enforcement, and
+by cascade: below a cancelled Job, and when the Run that requested a Job fails or
+is cancelled.
+
+A payload kept by Jobs follows the same line: one that a service uploaded serves
+any service, and one that a Run uploaded serves only that Run. In both cases the
+upload needs an active service Passport that holds `jobs:runner`, and a Run also
+names its work.
 
 ## Checks
 
