@@ -141,7 +141,7 @@ async fn only_an_actor_that_may_send_the_command_gets_the_first_outcome_and_a_re
         .send_v3_as(command, Uuid::now_v7(), wire::VERB_FINISH, payload(job))
         .await;
     assert_eq!(scene.refusals(job, 1).await, vec!["not_requester"]);
-    assert_eq!(scene.status(job).await, "PENDING");
+    assert_eq!(scene.status(job).await, "IN_PROGRESS");
 
     act_as(&scene.fixture, command, wire::VERB_FINISH, job, &owner).await;
     scene
