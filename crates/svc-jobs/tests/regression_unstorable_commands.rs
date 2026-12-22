@@ -3,10 +3,11 @@ mod support;
 use br_test_harness::GraphqlClient;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
-use support::events::EventLog;
+use support::call_notices::{Caller, caller, wait_for_job_notice};
+use support::events::{EventLog, ObservedEvent};
 use support::fixture::JobsFixture;
 use support::producer::{JobDeclaration, Producer};
-use support::{LONG, QUIET, gql, wire};
+use support::{LONG, QUIET, gql, runner, wire};
 use uuid::Uuid;
 
 const DISCARDED_TOTAL: &str = "jobs_commands_discarded_total";
@@ -16,7 +17,7 @@ const DISCARDED_TOTAL: &str = "jobs_commands_discarded_total";
 const WITH_NUL: &str = "the agent stopped\u{0} on binary output";
 const WITHOUT_NUL: &str = "the agent stopped on binary output";
 
-fn note_of(event: &support::events::ObservedEvent) -> Value {
+fn note_of(event: &ObservedEvent) -> Value {
     event.payload()["note"].clone()
 }
 
@@ -142,6 +143,183 @@ async fn a_creation_holding_a_value_the_store_cannot_hold_is_rejected_as_a_malfo
     assert_eq!(discarded_commands(&client).await, every_verb_at(0.0));
     events.stop().await;
     fixture.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_creation_refused_for_a_key_holding_a_nul_is_rejected_and_names_the_key_marked() {
+    // Given: a producer watched by its event log
+    let fixture = JobsFixture::start().await;
+    let client = fixture.gql();
+    let events = EventLog::open_v2(fixture.fabric()).await;
+    let producer = Producer::new(fixture.fabric(), "projects");
+    let runner_type = wire::unique_runner_type("nul-key");
+
+    // When: it asks for a Job whose runner type holds a NUL, one whose producer does, one whose
+    // source does, and one refused for another reason while its source holds a NUL
+    let in_runner_type = JobDeclaration::new("nul\u{0}type").with_max_attempts(1);
+    producer.declare(&in_runner_type).await;
+    let in_producer = JobDeclaration::new(&runner_type).with_max_attempts(1);
+    producer
+        .declare_payload(in_producer.payload("projects\u{0}"))
+        .await;
+    let in_source = JobDeclaration::new(&runner_type)
+        .with_max_attempts(1)
+        .with_source("projects\u{0}", Uuid::now_v7());
+    producer.declare(&in_source).await;
+    let refused_elsewhere = JobDeclaration::new(&runner_type)
+        .with_max_attempts(1)
+        .with_priority(99)
+        .with_source("projects\u{0}", Uuid::now_v7());
+    producer.declare(&refused_elsewhere).await;
+
+    // Then: each creation gets its definite outcome, its refusal named in the params with the
+    // refused value marked where its NUL was — and no NUL anywhere in the rejection
+    for (job_id, reason, field, value) in [
+        (
+            in_runner_type.job_id,
+            "invalid_segment",
+            Some("runner_type"),
+            Some("nul\u{FFFD}type"),
+        ),
+        (
+            in_producer.job_id,
+            "invalid_segment",
+            Some("producer"),
+            Some("projects\u{FFFD}"),
+        ),
+        (
+            in_source.job_id,
+            "invalid_segment",
+            Some("producer"),
+            Some("projects\u{FFFD}"),
+        ),
+        (refused_elsewhere.job_id, "invalid_priority", None, None),
+    ] {
+        let rejected = events
+            .expect_one(wire::FACT_CREATION_REJECTED, job_id, LONG)
+            .await;
+        let payload = rejected.payload();
+        assert_eq!(payload["reason_code"], json!(reason), "{payload}");
+        let params = &payload["params"];
+        assert_eq!(params["jobId"], json!(job_id.to_string()), "{payload}");
+        assert_eq!(
+            params.get("field").and_then(Value::as_str),
+            field,
+            "{payload}"
+        );
+        assert_eq!(
+            params.get("value").and_then(Value::as_str),
+            value,
+            "{payload}"
+        );
+        assert!(
+            !payload.to_string().contains("\\u0000"),
+            "a rejection holds no NUL, or the store could not keep it: {payload}"
+        );
+        events.expect_none(wire::FACT_QUEUED, job_id, QUIET).await;
+    }
+    // Then: a source that does not read as a producer key is not echoed — it names no source —
+    // while the entity the producer named is
+    for declaration in [&in_source, &refused_elsewhere] {
+        let rejected = events
+            .expect_one(wire::FACT_CREATION_REJECTED, declaration.job_id, LONG)
+            .await;
+        let params = &rejected.payload()["params"];
+        assert!(params.get("sourceBc").is_none(), "{params}");
+        assert!(params["sourceEntityId"].is_string(), "{params}");
+    }
+
+    // Then: every one was answered, so none was discarded
+    assert_eq!(discarded_commands(&client).await, every_verb_at(0.0));
+    events.stop().await;
+    fixture.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_called_creation_the_store_cannot_hold_is_answered_to_its_caller_in_its_lineage() {
+    // Given: a live Run of a root Job that holds an address, and the event log
+    let fixture = JobsFixture::start().await;
+    let client = fixture.gql();
+    let events = EventLog::open_v2(fixture.fabric()).await;
+    let caller = caller(&fixture, "nul-call").await;
+    let producer = Producer::new(fixture.fabric(), "projects");
+
+    // When: the Run calls a background child and a sync child whose configuration holds a NUL
+    let background = Uuid::now_v7();
+    producer
+        .send_v3(
+            wire::VERB_CREATE,
+            call_with_config(&caller, background, "BACKGROUND", Some(caller.address)),
+        )
+        .await;
+    let sync = Uuid::now_v7();
+    producer
+        .send_v3(
+            wire::VERB_CREATE,
+            call_with_config(&caller, sync, "SYNC", None),
+        )
+        .await;
+
+    // Then: each is rejected as a malformed payload in the lineage of the calling Run
+    for job_id in [background, sync] {
+        let rejected = events
+            .expect_one(wire::FACT_CREATION_REJECTED, job_id, LONG)
+            .await;
+        let payload = rejected.payload();
+        assert_eq!(
+            payload["reason_code"],
+            json!("malformed_payload"),
+            "{payload}"
+        );
+        assert_eq!(
+            payload["parent_job_id"],
+            json!(caller.root.to_string()),
+            "{payload}"
+        );
+        assert_eq!(
+            payload["initial_job_id"],
+            json!(caller.root.to_string()),
+            "{payload}"
+        );
+    }
+    // Then: the background caller reads the refusal notice at its address, naming the Job
+    let seen = wait_for_job_notice(
+        &fixture,
+        &caller.work,
+        Some(caller.address),
+        "REFUSED",
+        Some(background),
+    )
+    .await;
+    let told: Vec<&Value> = seen
+        .iter()
+        .filter(|item| item["noticeType"] == "REFUSED")
+        .collect();
+    assert_eq!(told.len(), 1, "{seen:?}");
+    let words = told[0]["message"].as_str().unwrap_or_default();
+    assert!(
+        words.contains(&format!("Job {background} was not created")),
+        "{words}"
+    );
+
+    assert_eq!(discarded_commands(&client).await, every_verb_at(0.0));
+    events.stop().await;
+    fixture.shutdown().await;
+}
+
+fn call_with_config(caller: &Caller<'_>, job: Uuid, mode: &str, address: Option<Uuid>) -> Value {
+    json!({
+        "job_id": job.to_string(),
+        "runner_type": caller.pair.child.runner_type,
+        "producer": "projects",
+        "parent_job_id": caller.root.to_string(),
+        "mode": mode,
+        "caller_address": address.map(|address| address.to_string()),
+        "acting_run_id": runner::run_id(&caller.trigger).to_string(),
+        "acting_instance_key": caller.pair.parent.instance_key,
+        "max_attempts": 1,
+        "config": { "prompt": WITH_NUL },
+    })
 }
 
 fn every_verb_at(value: f64) -> Vec<(String, f64)> {

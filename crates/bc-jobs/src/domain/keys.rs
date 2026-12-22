@@ -28,10 +28,17 @@ fn segment(field: &'static str, value: &str) -> Result<String, JobsError> {
     if head_is_alphanumeric && tail_is_clean {
         Ok(value.to_owned())
     } else {
-        Err(JobsError::InvalidSegment {
-            field,
-            value: value.to_owned(),
-        })
+        Err(refused(field, value))
+    }
+}
+
+/// The refusal names the value it refused, marked where a NUL was: a refusal is
+/// kept and answered, so it holds no NUL either, and the marking shows the
+/// reader what made the value a wrong key.
+fn refused(field: &'static str, value: &str) -> JobsError {
+    JobsError::InvalidSegment {
+        field,
+        value: storable::marked(value).into_owned(),
     }
 }
 
@@ -42,10 +49,7 @@ fn lowercase_code(field: &'static str, value: &str) -> Result<String, JobsError>
     }) {
         Ok(segment)
     } else {
-        Err(JobsError::InvalidSegment {
-            field,
-            value: value.to_owned(),
-        })
+        Err(refused(field, value))
     }
 }
 
@@ -257,14 +261,33 @@ mod tests {
     #[test]
     fn a_key_holding_a_nul_is_refused_not_cleaned() {
         // Given: a routing key with a NUL inside
-        // When/Then: a key is an identity, never repaired into another one
+        // When/Then: a key is an identity, never repaired into another one; the refusal names
+        // the refused value marked where its NUL was, so the refusal can itself be kept
         assert_eq!(
             RunnerTypeKey::new("worker\u{0}a"),
             Err(JobsError::InvalidSegment {
                 field: "runner_type",
-                value: "worker\u{0}a".to_owned()
+                value: "worker\u{FFFD}a".to_owned()
             })
         );
+    }
+
+    #[test]
+    fn every_refused_key_names_its_value_without_a_nul() {
+        // Given: a value holding a NUL for each key, and a code whose NUL hides behind a capital
+        // When/Then: each refusal carries the value marked, never the NUL itself
+        for refusal in [
+            ProducerKey::new("projects\u{0}").unwrap_err(),
+            InstanceKey::new("\u{0}instance").unwrap_err(),
+            ReasonCode::new("provider\u{0}timeout").unwrap_err(),
+            ReasonCode::new("Provider\u{0}").unwrap_err(),
+        ] {
+            let JobsError::InvalidSegment { value, .. } = &refusal else {
+                panic!("a malformed key is an invalid segment: {refusal:?}");
+            };
+            assert!(!value.contains('\u{0}'), "{refusal:?}");
+            assert!(value.contains('\u{FFFD}'), "{refusal:?}");
+        }
     }
 
     #[test]

@@ -1,4 +1,5 @@
 use bc_jobs::domain::job::Job;
+use bc_jobs::domain::keys::ResolutionNote;
 use bc_jobs::event::job::JobEvent;
 use br_core_integration::EventCoords;
 use contract_jobs::event as wire;
@@ -28,7 +29,7 @@ pub fn rejection(
 pub fn of_event(
     event: &JobEvent,
     before: Option<&Job>,
-    note: Option<&str>,
+    note: Option<&ResolutionNote>,
 ) -> Result<Option<Published>, ServiceError> {
     let published = match event {
         JobEvent::JobQueued(fact) => Some(published(
@@ -90,7 +91,7 @@ pub fn of_event(
                     params: report.params().clone(),
                     diagnostic: report.diagnostic().clone(),
                 }),
-                note: note.map(str::to_owned),
+                note: note.map(|note| note.as_str().to_owned()),
             },
         )?),
         JobEvent::JobCancelled(fact) => Some(published(

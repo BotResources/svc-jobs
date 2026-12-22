@@ -179,11 +179,7 @@ async fn apply_change(
         apply::command_memory::remember(tx, change.job_id, command_id).await?;
     }
     for (event_id, event) in &recorded {
-        let published = integration::of_event(
-            event,
-            change.before.as_ref(),
-            change.note.as_ref().map(AsRef::as_ref),
-        )?;
+        let published = integration::of_event(event, change.before.as_ref(), change.note.as_ref())?;
         for (position, published) in published.into_iter().enumerate() {
             let event_id = if position == 0 {
                 event_id.as_uuid()

@@ -6,7 +6,8 @@
 //! It is dropped from display text and from the values of a report; a key of a
 //! report keeps its identity instead, its NUL turned into U+FFFD so that two
 //! keys stay two keys. A routing key or an identity is never repaired: it is
-//! refused (see `keys`).
+//! refused (see `keys`), and the refusal names the value it refused in the
+//! same marked form, so that the refusal itself can be kept and answered.
 
 use std::borrow::Cow;
 
@@ -18,6 +19,18 @@ const REPLACEMENT: char = '\u{FFFD}';
 pub(crate) fn text(value: &str) -> Cow<'_, str> {
     if value.contains(NUL) {
         Cow::Owned(value.replace(NUL, ""))
+    } else {
+        Cow::Borrowed(value)
+    }
+}
+
+/// The value with every NUL turned into U+FFFD: where a NUL was stays visible.
+/// For what must keep its identity (a key of a report) or show what was
+/// refused (a refused routing key), where dropping the NUL would give another,
+/// valid-looking value.
+pub(crate) fn marked(value: &str) -> Cow<'_, str> {
+    if value.contains(NUL) {
+        Cow::Owned(value.replace(NUL, REPLACEMENT.encode_utf8(&mut [0; 4])))
     } else {
         Cow::Borrowed(value)
     }
@@ -47,7 +60,7 @@ fn object(entries: Map<String, Value>) -> Map<String, Value> {
         }
     }
     for (key, entry) in repaired {
-        let mut distinct = key.replace(NUL, &REPLACEMENT.to_string());
+        let mut distinct = marked(&key).into_owned();
         while kept.contains_key(&distinct) {
             distinct.push(REPLACEMENT);
         }
@@ -76,6 +89,14 @@ mod tests {
             text("line\n\tnext"),
             Cow::Borrowed("line\n\tnext")
         ));
+    }
+
+    #[test]
+    fn a_marked_value_shows_where_each_nul_was() {
+        // Given: a value with a NUL inside and one at its end, and a value without one
+        // When/Then: each NUL becomes U+FFFD in place; a value without one is borrowed as given
+        assert_eq!(marked("nul\u{0}type\u{0}"), "nul\u{FFFD}type\u{FFFD}");
+        assert!(matches!(marked("worker-a"), Cow::Borrowed("worker-a")));
     }
 
     #[test]

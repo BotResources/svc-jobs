@@ -15,7 +15,9 @@ headings are plain `## x.y.z` (the `0.0.0-dev` placeholder maps to
 - `domain::keys`: the display texts (`DisplayName`, `RunnerVersion`,
   `StepLabel`, `LogMessage`) drop U+0000 before they are trimmed and bounded:
   no text Jobs keeps holds one. The keys (`RunnerTypeKey`, `ProducerKey`,
-  `InstanceKey`, `ReasonCode`) still refuse it.
+  `InstanceKey`, `ReasonCode`) still refuse it, and their refusal
+  (`InvalidSegment`) now names the refused value with U+FFFD where each NUL
+  was, so that the refusal can itself be stored and answered.
 - `RunFailureReport::new` drops U+0000 from every string value of `params` and
   `diagnostic`, and turns it into U+FFFD in every key, adding U+FFFD until the
   key is one of its own: the shape, every entry and every other value are kept,

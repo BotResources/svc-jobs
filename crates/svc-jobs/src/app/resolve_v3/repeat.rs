@@ -13,7 +13,7 @@ pub(super) async fn resolution_again(
     note: Option<&ResolutionNote>,
     metadata: &EventMetadata,
 ) -> Result<(), ServiceError> {
-    let published = integration::resolution_again(event, job, note.map(ResolutionNote::as_str))?;
+    let published = integration::resolution_again(event, job, note)?;
     write::publish_again(
         &jobs.store,
         jobs.ids.as_ref(),

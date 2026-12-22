@@ -1,4 +1,5 @@
 use bc_jobs::domain::job::Job;
+use bc_jobs::domain::keys::ResolutionNote;
 use bc_jobs::domain::requester::Requester;
 use bc_jobs::event::job::JobEvent;
 use contract_jobs::event::FailureReport;
@@ -117,7 +118,7 @@ pub fn cancel_accepted(job_id: Uuid, lineage: Lineage) -> Result<Published, Serv
 pub fn of_event(
     event: &JobEvent,
     before: Option<&Job>,
-    note: Option<&str>,
+    note: Option<&ResolutionNote>,
 ) -> Result<Vec<Published>, ServiceError> {
     let published = match event {
         JobEvent::JobQueued(fact) => Some(queued::of_fact(fact)?),
@@ -129,7 +130,7 @@ pub fn of_event(
 fn of_known_job_event(
     event: &JobEvent,
     before: Option<&Job>,
-    note: Option<&str>,
+    note: Option<&ResolutionNote>,
 ) -> Result<Option<Published>, ServiceError> {
     let Some(job) = before else {
         return Ok(None);
@@ -225,7 +226,7 @@ fn of_known_job_event(
                         report.is_some_and(|report| report.kind().is_retryable()),
                         fact.caused_by_run_id.map(|run| run.as_uuid()),
                     ),
-                    note: note.map(str::to_owned),
+                    note: note.map(|note| note.as_str().to_owned()),
                 },
             )?)
         }

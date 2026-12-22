@@ -1,5 +1,6 @@
 use bc_jobs::JobsError;
 use bc_jobs::domain::ids::RunId;
+use bc_jobs::domain::keys::ProducerKey;
 use bc_jobs::domain::requester::Requester;
 use bc_jobs::domain::runner::call_notices::CallNotices;
 use br_core_events::EventMetadata;
@@ -136,6 +137,16 @@ fn published_code(refusal: &JobsError) -> &'static str {
     }
 }
 
+/// The source a producer named is echoed once it reads as a producer key: a
+/// value that does not identifies no source, and may be one the store cannot
+/// hold (a NUL). When that value is the refusal, the refusal names it itself,
+/// in a form the store holds.
+fn source_bc(wire: &CreateJobV3) -> Option<ProducerKey> {
+    wire.source_bc
+        .as_deref()
+        .and_then(|bc| ProducerKey::new(bc).ok())
+}
+
 fn rejection_params(wire: &CreateJobV3, refusal: &JobsError) -> Value {
     let mut params = refusal.params();
     if let Some(fields) = params.as_object_mut() {
@@ -143,8 +154,8 @@ fn rejection_params(wire: &CreateJobV3, refusal: &JobsError) -> Value {
         if let Some(entity_id) = wire.source_entity_id {
             fields.insert("sourceEntityId".to_owned(), json!(entity_id));
         }
-        if let Some(bc) = &wire.source_bc {
-            fields.insert("sourceBc".to_owned(), json!(bc));
+        if let Some(bc) = source_bc(wire) {
+            fields.insert("sourceBc".to_owned(), json!(bc.as_str()));
         }
     }
     params
