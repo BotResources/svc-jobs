@@ -4,6 +4,8 @@ use serde_json::{Value, json};
 use support::db::{self, Durable};
 use support::events::EventLog;
 use support::fixture::JobsFixture;
+use support::gesture::Work;
+use support::lineage::{act, create, live_runner, started_with_agent};
 use support::producer::{JobDeclaration, Producer};
 use support::{LONG, QUIET, wire};
 use uuid::Uuid;
@@ -156,21 +158,33 @@ fn child_payload(runner_type: &str, parent: Uuid) -> Value {
 }
 
 #[tokio::test]
-async fn only_the_requester_finishes_fails_or_cancels_and_a_refusal_names_its_reason() {
+async fn a_service_resolves_no_job_of_a_run_and_a_refusal_names_its_reason() {
     let fixture = JobsFixture::start().await;
     let answers = EventLog::open_v2(fixture.fabric()).await;
     let requester = Producer::new(fixture.fabric(), "projects");
     let stranger = Producer::new(fixture.fabric(), "billing");
-    let runner_type = wire::unique_runner_type("requested");
-    let declaration = JobDeclaration::new(&runner_type);
-    let job_id = declaration.job_id;
-    requester.declare(&declaration).await;
+    let (mut x, y) = (
+        live_runner(&fixture, "requested-caller").await,
+        live_runner(&fixture, "requested-called").await,
+    );
+    let root = JobDeclaration::new(&x.runner_type);
+    requester.declare(&root).await;
+    let (trigger, _) = started_with_agent(&fixture, &mut x).await;
+    let caller = Work::of(&x, &trigger);
+    let job_id = create(
+        &fixture,
+        &caller,
+        &y.runner_type,
+        root.job_id,
+        json!({ "mode": "SYNC" }),
+    )
+    .await;
     answers.expect_one(wire::FACT_QUEUED, job_id, LONG).await;
 
     let body = json!({ "job_id": job_id.to_string() });
     let finish = stranger.send_v3(wire::VERB_FINISH, body.clone()).await;
     stranger.send_v3(wire::VERB_FAIL, body.clone()).await;
-    stranger.send_v3(wire::VERB_CANCEL, body.clone()).await;
+    stranger.send_v3(wire::VERB_CANCEL, body).await;
 
     let refusals = answers
         .expect_exactly(wire::FACT_COMMAND_REJECTED, job_id, 3, LONG)
@@ -188,7 +202,7 @@ async fn only_the_requester_finishes_fails_or_cancels_and_a_refusal_names_its_re
     assert_eq!(kinds, vec!["job.cancel", "job.fail", "job.finish"]);
     for refusal in &refusals {
         assert_eq!(refusal.payload()["reason_code"], "not_requester");
-        assert_eq!(refusal.payload()["parent_job_id"], job_id.to_string());
+        assert_eq!(refusal.payload()["parent_job_id"], root.job_id.to_string());
     }
     assert!(
         refusals
@@ -203,11 +217,14 @@ async fn only_the_requester_finishes_fails_or_cancels_and_a_refusal_names_its_re
         .expect_none(wire::FACT_CANCELLED, job_id, QUIET)
         .await;
 
-    requester.send_v3(wire::VERB_FINISH, body.clone()).await;
+    act(&fixture, wire::VERB_FINISH, job_id, &caller).await;
 
     let completed = answers.expect_one(wire::FACT_COMPLETED, job_id, LONG).await;
-    assert_eq!(completed.payload()["initial_job_id"], job_id.to_string());
-    requester.send_v3(wire::VERB_FINISH, body).await;
+    assert_eq!(
+        completed.payload()["initial_job_id"],
+        root.job_id.to_string()
+    );
+    act(&fixture, wire::VERB_FINISH, job_id, &caller).await;
     let refusals = answers
         .expect_exactly(wire::FACT_COMMAND_REJECTED, job_id, 4, LONG)
         .await;

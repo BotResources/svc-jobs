@@ -32,15 +32,6 @@ pub enum ContractVersion {
     V2,
 }
 
-impl ContractVersion {
-    fn admission(self) -> resolve::IntegrationAdmission {
-        match self {
-            Self::V1 => resolve::IntegrationAdmission::LegacyOwner,
-            Self::V2 => resolve::IntegrationAdmission::LifecycleOnly,
-        }
-    }
-}
-
 pub async fn verify_durables(fabric: &Fabric) -> Result<(), ServiceError> {
     v3::verify_durables(fabric).await?;
     for version in [ContractVersion::V1, ContractVersion::V2] {
@@ -185,10 +176,7 @@ pub async fn consume_cancellations(
             Ok(command) => {
                 let payload = command.payload.clone();
                 let metadata = command.metadata.clone();
-                settle(
-                    Verb::Cancel,
-                    cancel(&jobs, &payload, version, &metadata).await,
-                )
+                settle(Verb::Cancel, cancel(&jobs, &payload, &metadata).await)
             }
         };
         acknowledge(delivery, outcome).await;
@@ -199,18 +187,11 @@ pub async fn consume_cancellations(
 async fn cancel(
     jobs: &Jobs,
     payload: &wire::CancelJob,
-    version: ContractVersion,
     metadata: &br_core_integration::EventMetadata,
 ) -> Result<(), ServiceError> {
     let job_id = JobId::new(payload.job_id)?;
-    resolve::cancel_from_integration(
-        jobs,
-        job_id,
-        ResolutionId::new(jobs.ids.next())?,
-        version.admission(),
-        metadata,
-    )
-    .await
+    resolve::cancel_from_integration(jobs, job_id, ResolutionId::new(jobs.ids.next())?, metadata)
+        .await
 }
 
 pub async fn consume_completions(
@@ -227,10 +208,7 @@ pub async fn consume_completions(
             Ok(command) => {
                 let payload = command.payload.clone();
                 let metadata = command.metadata.clone();
-                settle(
-                    Verb::Finish,
-                    finish(&jobs, &payload, version, &metadata).await,
-                )
+                settle(Verb::Finish, finish(&jobs, &payload, &metadata).await)
             }
         };
         acknowledge(delivery, outcome).await;
@@ -241,14 +219,12 @@ pub async fn consume_completions(
 async fn finish(
     jobs: &Jobs,
     payload: &wire::FinishJob,
-    version: ContractVersion,
     metadata: &br_core_integration::EventMetadata,
 ) -> Result<(), ServiceError> {
     resolve::finish(
         jobs,
         JobId::new(payload.job_id)?,
         ResolutionId::new(jobs.ids.next())?,
-        version.admission(),
         metadata,
     )
     .await
@@ -268,7 +244,7 @@ pub async fn consume_failures(
             Ok(command) => {
                 let payload = command.payload.clone();
                 let metadata = command.metadata.clone();
-                settle(Verb::Fail, fail(&jobs, &payload, version, &metadata).await)
+                settle(Verb::Fail, fail(&jobs, &payload, &metadata).await)
             }
         };
         acknowledge(delivery, outcome).await;
@@ -279,7 +255,6 @@ pub async fn consume_failures(
 async fn fail(
     jobs: &Jobs,
     payload: &wire::FailJob,
-    version: ContractVersion,
     metadata: &br_core_integration::EventMetadata,
 ) -> Result<(), ServiceError> {
     resolve::fail(
@@ -287,7 +262,6 @@ async fn fail(
         JobId::new(payload.job_id)?,
         ResolutionId::new(jobs.ids.next())?,
         payload.note.clone(),
-        version.admission(),
         metadata,
     )
     .await
@@ -305,8 +279,6 @@ fn settle(verb: Verb, outcome: Result<(), ServiceError>) -> MessageOutcome {
             MessageOutcome::Nak(None)
         }
         Err(ServiceError::Unstorable(detail)) => {
-            // Refused on every delivery: terminated, like a command that cannot be
-            // decoded, and counted, since its producer gets no answer.
             observability::discarded(verb);
             tracing::warn!(
                 detail,

@@ -25,7 +25,7 @@ impl CreateJob {
                 self.initial_job_id.as_ref(),
                 Some(&existing.initial_job_id()),
             )
-            && existing.requester() == &self.requester
+            && existing.requester().is_the_same_party_as(&self.requester)
             && existing.source_entity_id() == self.source_entity_id
             && existing.max_attempts() == self.max_attempts
             && self.stores_the_call_of(existing)

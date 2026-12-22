@@ -119,8 +119,7 @@ pub fn of_domain(error: &JobsError) -> EdgeError {
             EdgeError::not_found()
         }
 
-        JobsError::NotOwner
-        | JobsError::NotRequester
+        JobsError::NotRequester
         | JobsError::RunnerNotWorkingTheJob
         | JobsError::NotPlatformAdministrator
         | JobsError::NotSuperUser

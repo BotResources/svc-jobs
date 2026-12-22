@@ -3,9 +3,7 @@ use bc_jobs::commands::job::resolution::{FailJob, FinishJob};
 use bc_jobs::domain::ids::{CommandId, JobId, ResolutionId};
 use bc_jobs::domain::job::Job;
 use bc_jobs::domain::keys::ResolutionNote;
-use bc_jobs::domain::ownership::{
-    ActorRef, CancelRequester, DeclarationClaim, ResolutionRequester,
-};
+use bc_jobs::domain::ownership::{CancelRequester, ResolutionRequester};
 use bc_jobs::policies::cascade::cancellation_cascade;
 use br_core_events::EventMetadata;
 
@@ -14,57 +12,16 @@ use super::write::JobChange;
 use super::{Jobs, retry, write};
 use crate::error::ServiceError;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IntegrationAdmission {
-    LegacyOwner,
-    LifecycleOnly,
-}
-
-pub async fn owner_claim(
-    jobs: &Jobs,
-    job: &Job,
-    metadata: &EventMetadata,
-) -> Result<DeclarationClaim, ServiceError> {
-    let mut governing = job.clone();
-    while let Some(predecessor) = governing.predecessor_job_id() {
-        match jobs.load(predecessor).await? {
-            Some(earlier) => governing = earlier,
-            None => break,
-        }
-    }
-    let declared_by = jobs.store.declaring_actor(governing.id()).await?;
-    Ok(DeclarationClaim::new(
-        declared_by.map(ActorRef::new),
-        ActorRef::new(metadata.actor.id()),
-    ))
-}
-
-async fn resolution_requester(
-    jobs: &Jobs,
-    job: &Job,
-    metadata: &EventMetadata,
-    admission: IntegrationAdmission,
-) -> Result<ResolutionRequester, ServiceError> {
-    match admission {
-        IntegrationAdmission::LegacyOwner => Ok(ResolutionRequester::LegacyOwner(
-            owner_claim(jobs, job, metadata).await?,
-        )),
-        IntegrationAdmission::LifecycleOnly => Ok(ResolutionRequester::Declarant),
-    }
-}
-
 pub async fn finish(
     jobs: &Jobs,
     job_id: JobId,
     resolution_id: ResolutionId,
-    admission: IntegrationAdmission,
     metadata: &EventMetadata,
 ) -> Result<(), ServiceError> {
     let job = jobs.require(job_id).await?;
-    let requester = resolution_requester(jobs, &job, metadata, admission).await?;
     let result = job.finish(FinishJob {
         resolution_id,
-        requester,
+        requester: ResolutionRequester::Declarant,
     })?;
     jobs.commit(
         vec![JobChange::new(job_id, Some(job), result.events)],
@@ -78,14 +35,12 @@ pub async fn fail(
     job_id: JobId,
     resolution_id: ResolutionId,
     note: Option<String>,
-    admission: IntegrationAdmission,
     metadata: &EventMetadata,
 ) -> Result<(), ServiceError> {
     let job = jobs.require(job_id).await?;
-    let requester = resolution_requester(jobs, &job, metadata, admission).await?;
     let result = job.declare_failed(FailJob {
         resolution_id,
-        requester,
+        requester: ResolutionRequester::Declarant,
     })?;
     let note = note.as_deref().map(ResolutionNote::new);
     jobs.commit(
@@ -99,16 +54,9 @@ pub async fn cancel_from_integration(
     jobs: &Jobs,
     job_id: JobId,
     resolution_id: ResolutionId,
-    admission: IntegrationAdmission,
     metadata: &EventMetadata,
 ) -> Result<(), ServiceError> {
-    let job = jobs.require(job_id).await?;
-    let requester = match admission {
-        IntegrationAdmission::LegacyOwner => {
-            CancelRequester::Owner(owner_claim(jobs, &job, metadata).await?)
-        }
-        IntegrationAdmission::LifecycleOnly => CancelRequester::Declarant,
-    };
+    let requester = CancelRequester::Declarant;
     cancel(jobs, job_id, resolution_id, requester, metadata).await
 }
 const CANCEL_ATTEMPTS: usize = 5;

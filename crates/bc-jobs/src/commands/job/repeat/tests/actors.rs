@@ -1,7 +1,11 @@
 use super::*;
+use crate::domain::ownership::ActorRef;
 
-fn declared_by(actor: ActorRef) -> DeclarationClaim {
-    DeclarationClaim::new(Some(actor), actor)
+fn any_service() -> ResolutionRequester {
+    ResolutionRequester::Caller {
+        caller: Caller::Service,
+        acts_for: ActsFor::default(),
+    }
 }
 
 fn calling_run(run: crate::domain::ids::RunId) -> (Caller, ActsFor) {
@@ -15,25 +19,21 @@ fn calling_run(run: crate::domain::ids::RunId) -> (Caller, ActsFor) {
 }
 
 #[test]
-fn the_owner_of_a_job_without_requester_repeating_a_finish_gets_the_completion_again() {
+fn a_service_repeating_a_finish_of_a_job_without_a_recorded_actor_gets_the_completion_again() {
     let first = command();
     let job = completed_by(first);
-    let owner = ActorRef::new(Uuid::now_v7());
-    let claim = ResolutionRequester::LegacyOwner(declared_by(owner));
     assert!(matches!(
-        job.repeat_of_finish(first, &claim),
+        job.repeat_of_finish(first, &any_service()),
         Ok(Some(JobEvent::JobCompleted(_)))
     ));
 }
 
 #[test]
-fn the_owner_of_a_job_without_requester_repeating_a_fail_gets_the_failure_again() {
+fn a_service_repeating_a_fail_of_a_job_without_a_recorded_actor_gets_the_failure_again() {
     let first = command();
     let job = failed_by(first);
-    let owner = ActorRef::new(Uuid::now_v7());
-    let claim = ResolutionRequester::LegacyOwner(declared_by(owner));
     assert!(matches!(
-        job.repeat_of_fail(first, &claim),
+        job.repeat_of_fail(first, &any_service()),
         Ok(Some(JobEvent::JobFailed(_)))
     ));
 }
@@ -66,29 +66,16 @@ fn the_run_that_requested_a_job_repeating_a_resolution_gets_the_first_outcome_ag
 }
 
 #[test]
-fn the_service_that_requested_a_job_repeating_a_resolution_gets_the_first_outcome_again() {
+fn any_service_repeating_a_resolution_of_a_service_requested_job_gets_the_first_outcome_again() {
     let first = command();
-    let service = ActorRef::new(Uuid::now_v7());
     let job = JobBuilder::new()
-        .with_requester(Requester::Service(Some(service)))
+        .with_requester(Requester::Service(Some(ActorRef::new(Uuid::now_v7()))))
         .with_resolution(JobResolution::completed(resolution_id(), ts(30)).remembering(Some(first)))
         .build();
-    let caller = ResolutionRequester::Caller {
-        caller: Caller::Service(service),
-        acts_for: ActsFor::default(),
-    };
     assert!(matches!(
-        job.repeat_of_finish(first, &caller),
+        job.repeat_of_finish(first, &any_service()),
         Ok(Some(JobEvent::JobCompleted(_)))
     ));
-    let other = ResolutionRequester::Caller {
-        caller: Caller::Service(ActorRef::new(Uuid::now_v7())),
-        acts_for: ActsFor::default(),
-    };
-    assert_eq!(
-        job.repeat_of_finish(first, &other),
-        Err(JobsError::NotRequester)
-    );
 }
 
 #[test]

@@ -24,6 +24,27 @@ shared place where the jobs of the platform are submitted for runners, executed
 and recorded. It ships as a container image with a Helm chart, and
 `contract-jobs` is the crate that other services import to talk to it.
 
+## Who may finish, fail or cancel a Job
+
+The service that creates a Job is its Requester. That service decides who may
+finish, fail or cancel the Job, before it sends the command. Jobs holds no such
+rule: the actor of a command is kept as attribution and is never compared.
+
+**Jobs therefore trusts any sender admitted on the bus that names no Run.** On a
+Job that a service requested, a finish, a fail or a cancel without an acting Run
+is accepted whatever its actor, in versions 1, 2 and 3 of the commands. Only the
+lifecycle of the Job is checked. The publish permissions of the NATS fabric are
+what keeps a sender out.
+
+A Job that a Run requested is different. It is finished and failed only by that
+Run while it is live, or by a Run that acts for it. It is cancelled by these, by
+the runner that works it, by an administrator, or by the user it runs for. A
+command without an acting Run is refused.
+
+The same holds for a payload kept by Jobs: one that a service uploaded serves any
+service, and one that a Run uploaded serves only that Run. The upload itself
+needs a service Passport or a Run.
+
 ## Checks
 
 ```sh

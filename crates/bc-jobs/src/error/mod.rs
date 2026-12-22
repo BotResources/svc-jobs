@@ -82,7 +82,6 @@ pub enum JobsError {
     JobNotInProgress {
         status: &'static str,
     },
-    NotOwner,
     NotRequester,
     RunnerNotWorkingTheJob,
     ActingRunMissing,

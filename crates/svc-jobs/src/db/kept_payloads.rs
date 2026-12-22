@@ -101,7 +101,7 @@ impl KeptPayloads for PgStore {
             lock_tree(&mut tx, tree).await?;
         }
         let job = existing_job(&mut tx, for_job_id).await?;
-        let known = stored(&mut tx, for_job_id).await?;
+        let known = inherited(&mut tx, for_job_id).await?;
         let admission = match decide_upload(&uploader, &payload, job.as_ref(), known.as_ref()) {
             Ok(admission) => admission,
             Err(refusal) => return Ok(Err(refusal.into())),
@@ -142,18 +142,25 @@ impl KeptPayloads for PgStore {
         if let Err(refusal) = guard_job_serves_kept_payload(payload.as_ref()) {
             return Ok(Err(refusal));
         }
-        let source: Option<Uuid> = sqlx::query_scalar(PAYLOAD_SOURCE_SQL)
-            .bind(context.job_id.as_uuid())
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        let found = match source {
-            Some(source) => stored(&mut tx, source).await?,
-            None => None,
-        };
+        let found = inherited(&mut tx, context.job_id.as_uuid()).await?;
         Ok(found
             .map(|found| found.payload)
             .ok_or(RunnerRefusal::NoKeptPayload))
+    }
+}
+
+async fn inherited(
+    tx: &mut PgConnection,
+    job_id: Uuid,
+) -> Result<Option<StoredPayload>, PortError> {
+    let source: Option<Uuid> = sqlx::query_scalar(PAYLOAD_SOURCE_SQL)
+        .bind(job_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+    match source {
+        Some(source) => stored(tx, source).await,
+        None => Ok(None),
     }
 }
 

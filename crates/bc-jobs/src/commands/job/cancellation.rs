@@ -22,11 +22,7 @@ impl CancelRequester {
     fn known_user(&self) -> Option<&KnownUser> {
         match self {
             Self::Administrator(user) | Self::User(user) => Some(user),
-            Self::Owner(_)
-            | Self::Declarant
-            | Self::Cascade { .. }
-            | Self::Caller { .. }
-            | Self::Quota => None,
+            Self::Declarant | Self::Cascade { .. } | Self::Caller { .. } | Self::Quota => None,
         }
     }
 
@@ -37,7 +33,6 @@ impl CancelRequester {
             } => Some(*originating_job_id),
             Self::Administrator(_)
             | Self::User(_)
-            | Self::Owner(_)
             | Self::Declarant
             | Self::Caller { .. }
             | Self::Quota => None,
@@ -94,7 +89,7 @@ mod tests {
     use super::*;
     use crate::domain::ids::RunId;
     use crate::domain::job::resolution::JobResolution;
-    use crate::domain::ownership::{ActorRef, DeclarationClaim};
+    use crate::domain::ownership::ActorRef;
     use crate::domain::requester::{ActsFor, Caller, Requester};
     use crate::fixtures::{JobBuilder, RunBuilder, job_id, resolution_id, ts, user};
     use uuid::Uuid;
@@ -261,33 +256,6 @@ mod tests {
     }
 
     #[test]
-    fn an_owner_cancelling_a_job_it_does_not_own_is_refused() {
-        let job = JobBuilder::new().build();
-        let result = job.cancel(CancelJob {
-            resolution_id: resolution_id(),
-            requester: CancelRequester::Owner(DeclarationClaim::new(
-                Some(ActorRef::new(Uuid::now_v7())),
-                ActorRef::new(Uuid::now_v7()),
-            )),
-        });
-        assert_eq!(result, Err(JobsError::NotOwner));
-    }
-
-    #[test]
-    fn the_rightful_owner_may_cancel_its_own_job() {
-        let job = JobBuilder::new().build();
-        let declared_by = ActorRef::new(Uuid::now_v7());
-        let result = job.cancel(CancelJob {
-            resolution_id: resolution_id(),
-            requester: CancelRequester::Owner(DeclarationClaim::new(
-                Some(declared_by),
-                declared_by,
-            )),
-        });
-        assert!(result.is_ok());
-    }
-
-    #[test]
     fn a_fabric_admitted_declarant_may_cancel_a_non_terminal_job() {
         let job = JobBuilder::new().build();
         let resolution = resolution_id();
@@ -353,24 +321,23 @@ mod tests {
         );
     }
 
-    fn service_caller(actor: ActorRef) -> CancelRequester {
+    fn service_caller() -> CancelRequester {
         CancelRequester::Caller {
-            caller: Caller::Service(actor),
+            caller: Caller::Service,
             acts_for: ActsFor::default(),
         }
     }
 
     #[test]
-    fn a_service_that_requested_the_job_may_cancel_it_and_a_terminal_job_cancels_as_a_no_op() {
-        let actor = ActorRef::new(Uuid::from_u128(7));
+    fn a_service_may_cancel_a_service_requested_job_and_a_terminal_one_cancels_as_a_no_op() {
         let job = JobBuilder::new()
-            .with_requester(Requester::Service(Some(actor)))
+            .with_requester(Requester::Service(Some(ActorRef::new(Uuid::from_u128(7)))))
             .with_resolution(JobResolution::completed(resolution_id(), ts(30)))
             .build();
         let result = job
             .cancel(CancelJob {
                 resolution_id: resolution_id(),
-                requester: service_caller(actor),
+                requester: service_caller(),
             })
             .unwrap();
         assert!(result.events.is_empty());
@@ -381,13 +348,13 @@ mod tests {
     }
 
     #[test]
-    fn a_service_that_did_not_request_the_job_cannot_cancel_it() {
+    fn a_service_cannot_cancel_a_job_that_a_run_requested() {
         let job = JobBuilder::new()
-            .with_requester(Requester::Service(Some(ActorRef::new(Uuid::from_u128(7)))))
+            .with_requester(Requester::Run(RunId::new(Uuid::now_v7()).unwrap()))
             .build();
         let result = job.cancel(CancelJob {
             resolution_id: resolution_id(),
-            requester: service_caller(ActorRef::new(Uuid::from_u128(8))),
+            requester: service_caller(),
         });
         assert_eq!(result, Err(JobsError::NotRequester));
     }

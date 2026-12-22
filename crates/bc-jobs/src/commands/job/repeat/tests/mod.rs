@@ -3,7 +3,6 @@ use crate::commands::job::cancellation::CancelJob;
 use crate::commands::job::resolution::{FailJob, FinishJob};
 use crate::domain::ids::CommandId;
 use crate::domain::job::resolution::JobFailureCause;
-use crate::domain::ownership::{ActorRef, DeclarationClaim};
 use crate::domain::requester::{ActsFor, Caller, Requester};
 use crate::fixtures::{JobBuilder, RunBuilder, resolution_id, run_id, ts};
 use uuid::Uuid;
@@ -113,35 +112,14 @@ fn a_declarant_repeating_a_cancel_of_a_terminal_job_is_still_answered() {
 }
 
 #[test]
-fn an_owner_repeating_a_cancel_of_a_terminal_job_is_still_answered() {
+fn a_service_repeating_a_cancel_of_a_terminal_job_is_still_answered() {
     let first = command();
     let job = cancelled_by(first);
-    let owner = ActorRef::new(Uuid::now_v7());
-    let claim = CancelRequester::Owner(DeclarationClaim::new(Some(owner), owner));
-    assert_eq!(
-        job.cancel(CancelJob {
-            resolution_id: resolution_id(),
-            requester: claim.clone(),
-        }),
-        Err(JobsError::JobAlreadyTerminal {
-            status: "CANCELLED"
-        })
-    );
-    assert!(job.repeat_of_cancel(first, &claim).unwrap().is_some());
-}
-
-#[test]
-fn an_owner_that_did_not_declare_the_job_never_gets_the_first_cancel_outcome() {
-    let first = command();
-    let job = cancelled_by(first);
-    let stranger = CancelRequester::Owner(DeclarationClaim::new(
-        Some(ActorRef::new(Uuid::now_v7())),
-        ActorRef::new(Uuid::now_v7()),
-    ));
-    assert_eq!(
-        job.repeat_of_cancel(first, &stranger),
-        Err(JobsError::NotOwner)
-    );
+    let service = CancelRequester::Caller {
+        caller: Caller::Service,
+        acts_for: ActsFor::default(),
+    };
+    assert!(job.repeat_of_cancel(first, &service).unwrap().is_some());
 }
 
 #[test]
@@ -190,20 +168,6 @@ fn an_actor_that_may_not_finish_the_job_never_gets_the_first_outcome() {
     assert_eq!(
         job.repeat_of_finish(first, &declarant()),
         Err(JobsError::NotRequester)
-    );
-}
-
-#[test]
-fn an_owner_that_did_not_declare_the_job_never_gets_the_first_outcome() {
-    let first = command();
-    let job = failed_by(first);
-    let stranger = ResolutionRequester::LegacyOwner(DeclarationClaim::new(
-        Some(ActorRef::new(Uuid::now_v7())),
-        ActorRef::new(Uuid::now_v7()),
-    ));
-    assert_eq!(
-        job.repeat_of_fail(first, &stranger),
-        Err(JobsError::NotOwner)
     );
 }
 
