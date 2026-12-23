@@ -113,19 +113,6 @@ impl PgStore {
             .collect())
     }
 
-    pub async fn declaring_actor(&self, job_id: JobId) -> Result<Option<Uuid>, PortError> {
-        let found: Option<String> = sqlx::query_scalar(
-            "SELECT metadata->>'actor_id' FROM domain_events \
-             WHERE aggregate_type = 'Job' AND aggregate_id = $1 AND event_type = 'JobQueued' \
-             ORDER BY aggregate_version LIMIT 1",
-        )
-        .bind(job_id.as_uuid())
-        .fetch_optional(self.pool())
-        .await
-        .map_err(unavailable)?;
-        Ok(found.and_then(|raw| Uuid::parse_str(&raw).ok()))
-    }
-
     pub async fn jobs_requested_by_run(&self, run_id: RunId) -> Result<Vec<JobId>, PortError> {
         let rows: Vec<Uuid> =
             sqlx::query_scalar("SELECT id::uuid FROM jobs WHERE requester ->> 'Run' = $1")

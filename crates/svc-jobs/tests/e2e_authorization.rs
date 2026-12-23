@@ -316,11 +316,6 @@ async fn platform_administrators_alone_can_observe_and_operate_jobs() {
         "an ordinary member deleting a terminal deletable job",
     ));
 
-    let intruder = Producer::new(fixture.fabric(), "chat");
-    intruder.finish(running_id).await;
-    intruder.fail(running_id, None).await;
-    intruder.cancel(running_id).await;
-
     let authorization_code = action_refusals[0].clone();
     for code in read_refusals.iter().chain(action_refusals.iter()) {
         assert_eq!(
@@ -369,8 +364,7 @@ async fn platform_administrators_alone_can_observe_and_operate_jobs() {
             db::RESOLUTIONS_OF_JOB,
             running_id,
             0,
-            "a context that is not the Owner resolves nothing through the deprecated v1 contract — \
-             one accepted here would violate that compatibility guarantee",
+            "a refused caller resolves nothing",
         )
         .await;
     instance.expect_no_cancel_entry(running_run, QUIET).await;

@@ -24,6 +24,43 @@ shared place where the jobs of the platform are submitted for runners, executed
 and recorded. It ships as a container image with a Helm chart, and
 `contract-jobs` is the crate that other services import to talk to it.
 
+## Who may finish, fail or cancel a Job
+
+The service that creates a Job is its Requester. That service decides who may
+finish, fail or cancel the Job, before it sends the command. Jobs holds no such
+rule: the actor of a command is kept as attribution and is never compared.
+
+**Jobs therefore trusts any sender admitted on the bus that names no Run.** On a
+Job that a service requested, a finish, a fail or a cancel without an acting Run
+is accepted whatever its actor, in versions 1, 2 and 3 of the commands. Only the
+lifecycle of the Job is checked. The publish permissions of the NATS fabric are
+what keeps a sender out.
+
+A cancel also reaches the live Jobs below the cancelled one and the live
+restart Jobs that stem from it, including those that a Run requested. Such a
+sender therefore stops them by cancelling a Job above them. On a Job that has
+already ended, only a version 3 cancel does this: the Job keeps its resolution,
+the live Jobs are cancelled, and the Runs of that Job and of the Jobs below it
+leave the agent directory, with their agents, mail addresses and saved state, as
+on any cancel. A new version 1 or version 2 cancel changes nothing there.
+
+The rights on a Job that a Run requested are different. A finish or a fail of
+that Job is taken only from that Run while the Run is live, or from a Run that
+acts for it. A cancel of that Job is taken from these, from the runner that works
+it, from an administrator, and from the user it runs for. A command on that Job
+that names no Run is refused.
+
+Jobs also ends Jobs by its own rules. It finishes a called Job that the calling
+Run left unfinished after it got the answer. It fails a Job after a terminal Run
+failure or after the inactivity timeout. It cancels under quota enforcement, and
+by cascade: below a cancelled Job, and when the Run that requested a Job fails or
+is cancelled.
+
+A payload kept by Jobs follows the same line: one that a service uploaded serves
+any service, and one that a Run uploaded serves only that Run. In both cases the
+upload needs an active service Passport that holds `jobs:runner`, and a Run also
+names its work.
+
 ## Checks
 
 ```sh

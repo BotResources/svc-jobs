@@ -8,6 +8,31 @@ The version in [`Cargo.toml`](Cargo.toml) is the source of truth; release
 headings are plain `## x.y.z` (the `0.0.0-dev` placeholder maps to
 `## Unreleased`).
 
+## 0.15.0 - 2026-12-22
+
+The service that requested a Job is one party, whoever the actor of a command.
+
+### Changed
+
+- `domain::requester::Caller::Service` carries no actor, and
+  `Requester::is_admitted` admits it on every `Requester::Service`, the one
+  without a recorded actor included.
+- `ResolutionRequester::Declarant` and `CancelRequester::Declarant` are judged by
+  the same guards as `Caller::Service`.
+- `CreateJob::is_the_same_declaration_as`, `decide_upload` and
+  `guard_kept_payload_uploaded` compare the parties, not the actors: every
+  service is the same party, a Run is only itself.
+
+### Added
+
+- `Requester::is_the_same_party_as`.
+
+### Removed
+
+- `domain::ownership::DeclarationClaim`,
+  `ResolutionRequester::LegacyOwner`, `CancelRequester::Owner` and
+  `JobsError::NotOwner` (`not_owner`).
+
 ## 0.14.1 - 2026-12-21
 
 ### Fixed

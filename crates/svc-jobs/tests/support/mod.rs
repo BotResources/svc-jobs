@@ -46,6 +46,7 @@ pub mod runner_presence;
 pub mod scrub;
 pub mod scrub_race;
 pub mod scrub_scene;
+pub mod signed;
 pub mod spawn;
 pub mod started;
 pub mod stream;

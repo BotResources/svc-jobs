@@ -52,8 +52,7 @@ async fn a_cancel_repeated_under_its_command_id_gets_the_acceptance_again() {
 }
 
 #[tokio::test]
-async fn the_owner_of_a_job_without_a_recorded_requester_repeating_a_cancel_gets_the_acceptance_again()
- {
+async fn a_service_cancelling_an_ended_job_without_a_recorded_requester_is_told_it_was_accepted() {
     let scene = Scene::start().await;
     let durable = Durable::open(&scene.fixture.app_url()).await;
     let producer = scene.producer("projects");
@@ -98,7 +97,14 @@ async fn the_owner_of_a_job_without_a_recorded_requester_repeating_a_cancel_gets
             payload(job),
         )
         .await;
-    assert_eq!(scene.refusals(job, 1).await, vec!["job_terminal"]);
+    scene
+        .current
+        .expect_exactly(wire::FACT_CANCEL_ACCEPTED, job, 3, LONG)
+        .await;
+    scene
+        .current
+        .expect_none(wire::FACT_COMMAND_REJECTED, job, QUIET)
+        .await;
     durable.close().await;
     scene.stop().await;
 }

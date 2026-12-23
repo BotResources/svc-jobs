@@ -29,7 +29,6 @@ impl JobsError {
             Self::QuotaExhausted { .. } => "quota_exhausted",
             Self::JobNotFailed { .. } => "job_not_failed",
             Self::JobNotInProgress { .. } => "job_not_in_progress",
-            Self::NotOwner => "not_owner",
             Self::NotRequester => "not_requester",
             Self::RunnerNotWorkingTheJob => "runner_not_working_the_job",
             Self::ActingRunMissing => "acting_run_missing",

@@ -25,7 +25,6 @@ impl JobsError {
             | Self::JobAlreadyDeleted
             | Self::TreeScrubbed
             | Self::RequestDataErased
-            | Self::NotOwner
             | Self::NotRequester
             | Self::RunnerNotWorkingTheJob
             | Self::ActingRunMissing

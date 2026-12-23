@@ -3,8 +3,8 @@ use bc_jobs::commands::job::resolution::{FailJob, FinishJob};
 use bc_jobs::domain::ids::{CommandId, JobId, ResolutionId};
 use bc_jobs::domain::job::Job;
 use bc_jobs::domain::keys::ResolutionNote;
-use bc_jobs::domain::ownership::{ActorRef, CancelRequester, ResolutionRequester};
-use bc_jobs::domain::requester::{ActsFor, Caller, Requester};
+use bc_jobs::domain::ownership::{CancelRequester, ResolutionRequester};
+use bc_jobs::domain::requester::{ActsFor, Caller};
 use br_core_events::EventMetadata;
 use contract_jobs::command_v3::{CancelJobV3, FailJobV3, FinishJobV3};
 use contract_jobs::event_v2 as wire;
@@ -76,7 +76,7 @@ async fn try_finish(
     metadata: &EventMetadata,
 ) -> Result<(), ServiceError> {
     let job = jobs.require(JobId::new(wire.job_id)?).await?;
-    let requester = resolution_requester(jobs, &job, wire.acting(), metadata).await?;
+    let requester = resolution_requester(jobs, &job, wire.acting()).await?;
     if let Some(first) = job.repeat_of_finish(command_id, &requester)? {
         return repeat::resolution_again(jobs, &first, &job, None, metadata).await;
     }
@@ -99,7 +99,7 @@ async fn try_fail(
     metadata: &EventMetadata,
 ) -> Result<(), ServiceError> {
     let job = jobs.require(JobId::new(wire.job_id)?).await?;
-    let requester = resolution_requester(jobs, &job, wire.acting(), metadata).await?;
+    let requester = resolution_requester(jobs, &job, wire.acting()).await?;
     let note = wire.note.as_deref().map(ResolutionNote::new);
     if let Some(first) = job.repeat_of_fail(command_id, &requester)? {
         return repeat::resolution_again(jobs, &first, &job, note.as_ref(), metadata).await;
@@ -134,15 +134,8 @@ async fn try_cancel(
         wire.acting_instance_key.as_deref(),
     )
     .await?;
-    let requester = match (job.requester(), &acting) {
-        (Requester::Service(None), None) => {
-            CancelRequester::Owner(resolve::owner_claim(jobs, &job, metadata).await?)
-        }
-        _ => {
-            let (caller, acts_for) = caller_of(&job, acting, metadata);
-            CancelRequester::Caller { caller, acts_for }
-        }
-    };
+    let (caller, acts_for) = caller_of(&job, acting);
+    let requester = CancelRequester::Caller { caller, acts_for };
     let accepted = integration::cancel_accepted(wire.job_id, Lineage::of_job(&job))?;
     resolve::cancel_answered(
         jobs,
@@ -162,24 +155,15 @@ async fn resolution_requester(
     jobs: &Jobs,
     job: &Job,
     acting: (Option<uuid::Uuid>, Option<&str>),
-    metadata: &EventMetadata,
 ) -> Result<ResolutionRequester, ServiceError> {
     let acting = acting::named(jobs, acting.0, acting.1).await?;
-    if matches!(job.requester(), Requester::Service(None)) && acting.is_none() {
-        return Ok(ResolutionRequester::LegacyOwner(
-            resolve::owner_claim(jobs, job, metadata).await?,
-        ));
-    }
-    let (caller, acts_for) = caller_of(job, acting, metadata);
+    let (caller, acts_for) = caller_of(job, acting);
     Ok(ResolutionRequester::Caller { caller, acts_for })
 }
 
-fn caller_of(job: &Job, acting: Option<ActingRun>, metadata: &EventMetadata) -> (Caller, ActsFor) {
+fn caller_of(job: &Job, acting: Option<ActingRun>) -> (Caller, ActsFor) {
     match acting {
-        None => (
-            Caller::Service(ActorRef::new(metadata.actor.id())),
-            ActsFor::default(),
-        ),
+        None => (Caller::Service, ActsFor::default()),
         Some(acting) => (
             Caller::Run {
                 run_id: acting.run_id,

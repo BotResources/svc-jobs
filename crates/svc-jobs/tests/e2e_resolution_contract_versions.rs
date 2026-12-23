@@ -45,54 +45,7 @@ async fn v2_resolution_commands_treat_the_actor_as_attribution_without_weakening
     stream::snapshot(&mut failure_watch, JOB_CHANGED, SHORT).await;
     stream::snapshot(&mut cancellation_watch, JOB_CHANGED, SHORT).await;
 
-    // Given: the v1 consumer is demonstrably live, so a later silence proves refusal, not absence
-    let v1_control = JobDeclaration::new(&runner_type);
-    owner.declare(&v1_control).await;
-    events
-        .expect_exactly(wire::FACT_QUEUED, v1_control.job_id, 1, LONG)
-        .await;
-    owner.finish(v1_control.job_id).await;
-    events
-        .expect_exactly(wire::FACT_COMPLETED, v1_control.job_id, 1, LONG)
-        .await;
-    assert_eq!(
-        gql::job(&client, admin, v1_control.job_id).await["status"],
-        json!("COMPLETED"),
-    );
-
-    // When: the other producer sends the deprecated v1 resolution commands
-    declarant.finish(completion.job_id).await;
-    declarant
-        .fail(failure.job_id, Some("v1 must still check ownership"))
-        .await;
-    declarant.cancel(cancellation.job_id).await;
-
-    // Then: v1 preserves its compatibility guard and produces no state or event
-    events
-        .expect_none(wire::FACT_COMPLETED, completion.job_id, QUIET)
-        .await;
-    events
-        .expect_none(wire::FACT_FAILED, failure.job_id, QUIET)
-        .await;
-    events
-        .expect_none(wire::FACT_CANCELLED, cancellation.job_id, QUIET)
-        .await;
-    stream::expect_total_silence(&mut completion_watch, "a refused v1 finish command", QUIET).await;
-    stream::expect_total_silence(&mut failure_watch, "a refused v1 fail command", QUIET).await;
-    stream::expect_total_silence(
-        &mut cancellation_watch,
-        "a refused v1 cancel command",
-        QUIET,
-    )
-    .await;
-    for job_id in [completion.job_id, failure.job_id, cancellation.job_id] {
-        let unchanged = gql::job_view(&client, admin, job_id).await;
-        assert_eq!(unchanged["job"]["status"], json!("PENDING"));
-        delta::assert_active_affordances(&unchanged);
-    }
-
     // When: the same declarant sends each v2 envelope twice with one stable command id.
-    // The v1 and v2 helpers build their bodies through the same payload constructors.
     let finish_command = Uuid::now_v7();
     let fail_command = Uuid::now_v7();
     let cancel_command = Uuid::now_v7();

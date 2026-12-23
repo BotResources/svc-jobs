@@ -1,6 +1,7 @@
 use super::*;
 use crate::domain::keys::{DisplayName, ProducerKey};
 use crate::domain::references::KnownUser;
+use uuid::Uuid;
 
 fn erased_job_like(command: &CreateJob) -> JobBuilder {
     JobBuilder::new()
@@ -59,6 +60,19 @@ fn an_erased_job_still_tells_another_requester_from_the_same_declaration() {
         .with_requester(Requester::Run(crate::fixtures::run_id()))
         .build();
     assert!(!command.is_the_same_declaration_as(&existing));
+}
+
+#[test]
+fn a_create_of_a_service_sent_again_under_another_actor_is_the_same_declaration() {
+    let by = |id| Requester::Service(Some(crate::domain::ownership::ActorRef::new(id)));
+    let command = CreateJob {
+        requester: by(Uuid::now_v7()),
+        ..declared_with_content()
+    };
+    let existing = erased_job_like(&command)
+        .with_requester(by(Uuid::now_v7()))
+        .build();
+    assert!(command.is_the_same_declaration_as(&existing));
 }
 
 #[test]

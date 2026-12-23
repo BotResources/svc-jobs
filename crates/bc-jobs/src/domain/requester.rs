@@ -12,7 +12,7 @@ pub enum Requester {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Caller {
-    Service(ActorRef),
+    Service,
     Run { run_id: RunId, works_the_job: bool },
 }
 
@@ -36,10 +36,18 @@ impl ActsFor {
 impl Requester {
     pub fn is_admitted(&self, caller: &Caller, acts_for: &ActsFor) -> bool {
         match (self, caller) {
-            (Self::Service(Some(declared)), Caller::Service(claimed)) => declared == claimed,
+            (Self::Service(_), Caller::Service) => true,
             (Self::Run(requester), Caller::Run { run_id, .. }) => {
                 requester == run_id || acts_for.includes(*requester)
             }
+            _ => false,
+        }
+    }
+
+    pub fn is_the_same_party_as(&self, other: &Requester) -> bool {
+        match (self, other) {
+            (Self::Service(_), Self::Service(_)) => true,
+            (Self::Run(this), Self::Run(that)) => this == that,
             _ => false,
         }
     }
@@ -62,7 +70,7 @@ impl Requester {
                 ..
             } => Ok(()),
             Caller::Run { .. } => Err(JobsError::RunnerNotWorkingTheJob),
-            Caller::Service(_) => Err(JobsError::NotRequester),
+            Caller::Service => Err(JobsError::NotRequester),
         }
     }
 }
@@ -78,17 +86,22 @@ mod tests {
     }
 
     #[test]
-    fn a_service_requester_is_only_the_actor_that_declared_the_job() {
-        let declared = actor();
-        let requester = Requester::Service(Some(declared));
-        assert!(requester.is_admitted(&Caller::Service(declared), &ActsFor::default()));
-        assert!(!requester.is_admitted(&Caller::Service(actor()), &ActsFor::default()));
+    fn a_service_requested_job_admits_any_service_whoever_declared_it() {
+        for requester in [Requester::Service(Some(actor())), Requester::Service(None)] {
+            assert!(requester.is_admitted(&Caller::Service, &ActsFor::default()));
+        }
     }
 
     #[test]
-    fn a_service_requester_without_a_known_actor_answers_to_nobody() {
-        let requester = Requester::Service(None);
-        assert!(!requester.is_admitted(&Caller::Service(actor()), &ActsFor::default()));
+    fn every_service_is_one_party_and_a_run_is_only_itself() {
+        let run = run_id();
+        let service = Requester::Service(Some(actor()));
+        assert!(service.is_the_same_party_as(&Requester::Service(Some(actor()))));
+        assert!(service.is_the_same_party_as(&Requester::Service(None)));
+        assert!(Requester::Run(run).is_the_same_party_as(&Requester::Run(run)));
+        assert!(!Requester::Run(run).is_the_same_party_as(&Requester::Run(run_id())));
+        assert!(!Requester::Run(run).is_the_same_party_as(&service));
+        assert!(!service.is_the_same_party_as(&Requester::Run(run)));
     }
 
     #[test]
@@ -117,14 +130,13 @@ mod tests {
 
     #[test]
     fn a_service_never_stands_for_a_run_requester_nor_a_run_for_a_service() {
-        let declared = actor();
         let run = run_id();
         let as_run = Caller::Run {
             run_id: run,
             works_the_job: true,
         };
-        assert!(!Requester::Service(Some(declared)).is_admitted(&as_run, &ActsFor::default()));
-        assert!(!Requester::Run(run).is_admitted(&Caller::Service(declared), &ActsFor::default()));
+        assert!(!Requester::Service(Some(actor())).is_admitted(&as_run, &ActsFor::default()));
+        assert!(!Requester::Run(run).is_admitted(&Caller::Service, &ActsFor::default()));
     }
 
     #[test]

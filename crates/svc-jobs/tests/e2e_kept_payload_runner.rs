@@ -157,6 +157,23 @@ async fn a_runner_uploads_a_kept_payload_before_its_job_and_every_run_of_the_job
         "the brief",
         "the restart Job fetches the same payload"
     );
+    let restart_job = runner::job_id(&restart);
+    let changed = upload(&fixture, &caller, restart_job, "another brief").await;
+    assert_eq!(
+        gesture::refusal(&changed, "jobsUploadPayload"),
+        "payload_already_uploaded"
+    );
+    gesture::accepted(
+        &upload(&fixture, &caller, restart_job, "the brief").await,
+        "jobsUploadPayload",
+    );
+    durable
+        .assert_count(KEPT_OF_JOB, restart_job, 0, "no second payload is stored")
+        .await;
+    assert_eq!(
+        fetched_message(&fixture, &Work::of(&pair.child, &restart)).await,
+        "the brief"
+    );
 
     let refused = upload(&fixture, &d, job, "a takeover").await;
     assert_eq!(

@@ -1,20 +1,11 @@
 use super::*;
 use crate::domain::job::resolution::JobResolution;
-use crate::domain::ownership::{ActorRef, DeclarationClaim, FinishVerdict};
+use crate::domain::ownership::FinishVerdict;
 use crate::domain::requester::Requester;
 use crate::fixtures::{JobBuilder, RunBuilder, job_id, resolution_id, ts};
-use uuid::Uuid;
-
-fn declaring_actor() -> ActorRef {
-    ActorRef::new(Uuid::from_u128(0x019f_8137_e784_7320_87f3_1307_4aac_c4d4))
-}
-
-fn owner() -> DeclarationClaim {
-    DeclarationClaim::new(Some(declaring_actor()), declaring_actor())
-}
 
 #[test]
-fn the_owner_finishing_a_job_is_the_only_path_to_completed() {
+fn a_service_finishing_its_job_is_a_path_to_completed() {
     let job = JobBuilder::new()
         .with_run(RunBuilder::new(1).started(ts(5)).completed(ts(20)).build())
         .build();
@@ -22,7 +13,7 @@ fn the_owner_finishing_a_job_is_the_only_path_to_completed() {
     let result = job
         .finish(FinishJob {
             resolution_id: resolution,
-            requester: ResolutionRequester::LegacyOwner(owner()),
+            requester: ResolutionRequester::Declarant,
         })
         .unwrap();
     match result.events.as_slice() {
@@ -32,36 +23,23 @@ fn the_owner_finishing_a_job_is_the_only_path_to_completed() {
 }
 
 #[test]
-fn an_actor_that_did_not_declare_the_job_may_not_finish_it() {
-    let job = JobBuilder::new().build();
-    let result = job.finish(FinishJob {
-        resolution_id: resolution_id(),
-        requester: ResolutionRequester::LegacyOwner(DeclarationClaim::new(
-            Some(declaring_actor()),
-            ActorRef::new(Uuid::now_v7()),
-        )),
-    });
-    assert_eq!(result, Err(JobsError::NotOwner));
-}
-
-#[test]
-fn a_child_job_is_finished_by_the_actor_that_declared_it() {
+fn a_child_job_of_a_service_is_finished_by_a_service() {
     let parent = job_id();
     let job = JobBuilder::new().with_parent(parent).build();
     let result = job.finish(FinishJob {
         resolution_id: resolution_id(),
-        requester: ResolutionRequester::LegacyOwner(owner()),
+        requester: ResolutionRequester::Declarant,
     });
     assert!(result.is_ok());
 }
 
 #[test]
-fn an_owner_may_declare_the_job_failed_after_judging_a_report() {
+fn a_service_may_declare_its_job_failed_after_judging_a_report() {
     let job = JobBuilder::new().build();
     let result = job
         .declare_failed(FailJob {
             resolution_id: resolution_id(),
-            requester: ResolutionRequester::LegacyOwner(owner()),
+            requester: ResolutionRequester::Declarant,
         })
         .unwrap();
     match result.events.as_slice() {
@@ -80,7 +58,7 @@ fn finishing_a_job_asks_its_started_run_to_stop_and_leaves_it_to_end_by_its_own_
     let result = job
         .finish(FinishJob {
             resolution_id: resolution_id(),
-            requester: ResolutionRequester::LegacyOwner(owner()),
+            requester: ResolutionRequester::Declarant,
         })
         .unwrap();
     assert!(matches!(
@@ -115,7 +93,7 @@ fn declaring_a_job_failed_asks_its_started_run_to_stop_and_leaves_it_to_end_by_i
     let result = job
         .declare_failed(FailJob {
             resolution_id: resolution_id(),
-            requester: ResolutionRequester::LegacyOwner(owner()),
+            requester: ResolutionRequester::Declarant,
         })
         .unwrap();
     assert!(matches!(
@@ -135,7 +113,7 @@ fn failing_a_job_withdraws_the_trigger_of_a_run_no_instance_ever_claimed() {
     let result = job
         .declare_failed(FailJob {
             resolution_id: resolution_id(),
-            requester: ResolutionRequester::LegacyOwner(owner()),
+            requester: ResolutionRequester::Declarant,
         })
         .unwrap();
     match result.events.as_slice() {
@@ -154,7 +132,7 @@ fn a_terminal_job_is_never_resolved_a_second_time() {
         .build();
     let result = job.declare_failed(FailJob {
         resolution_id: resolution_id(),
-        requester: ResolutionRequester::LegacyOwner(owner()),
+        requester: ResolutionRequester::Declarant,
     });
     assert_eq!(
         result,
@@ -173,7 +151,7 @@ fn a_redelivered_resolution_command_is_absorbed() {
     let result = job
         .finish(FinishJob {
             resolution_id: resolution,
-            requester: ResolutionRequester::LegacyOwner(owner()),
+            requester: ResolutionRequester::Declarant,
         })
         .unwrap();
     assert!(result.is_empty());
@@ -191,7 +169,7 @@ fn a_deleted_job_accepts_no_resolution() {
         .build();
     let result = job.finish(FinishJob {
         resolution_id: resolution_id(),
-        requester: ResolutionRequester::LegacyOwner(owner()),
+        requester: ResolutionRequester::Declarant,
     });
     assert_eq!(result, Err(JobsError::JobDeleted));
 }

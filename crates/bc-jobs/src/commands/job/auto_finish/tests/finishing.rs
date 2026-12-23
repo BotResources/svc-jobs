@@ -1,8 +1,14 @@
 use super::*;
+use crate::domain::requester::{ActsFor, Caller};
 
-fn owner() -> ResolutionRequester {
-    let actor = ActorRef::new(Uuid::now_v7());
-    ResolutionRequester::LegacyOwner(DeclarationClaim::new(Some(actor), actor))
+fn by_the_calling_run(run_id: crate::domain::ids::RunId) -> ResolutionRequester {
+    ResolutionRequester::Caller {
+        caller: Caller::Run {
+            run_id,
+            works_the_job: false,
+        },
+        acts_for: ActsFor::default(),
+    }
 }
 
 #[test]
@@ -36,7 +42,7 @@ fn a_late_finish_by_the_library_after_the_rule_finished_the_job_is_refused() {
         .build();
     let late = finished.finish(FinishJob {
         resolution_id: resolution_id(),
-        requester: owner(),
+        requester: by_the_calling_run(scene.caller_run),
     });
     assert_eq!(
         late,

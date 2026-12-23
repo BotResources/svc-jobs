@@ -7,6 +7,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Release headings are plain `## x.y.z` — the release pipeline greps that exact
 form to decide whether a version ships.
 
+## 0.12.0 - 2026-12-22
+
+Version 0.12.0 of Jobs: the service that creates a Job decides who may finish,
+fail or cancel it, before it sends the command. Jobs holds no rule about it:
+the actor of a command, a person or a service account, is kept as attribution
+and is never compared. Built on contract-jobs 0.10.0 and bc-jobs 0.15.0. No
+change to the GraphQL SDL, the published contract or the schema; no migration.
+Stored Jobs are read as before.
+
+**Trust.** On a Job that a service requested, Jobs trusts any sender admitted on
+the bus that names no Run, as version 2 of the finish, fail and cancel commands
+already did. The publish permissions of the NATS fabric are the only barrier: a
+deployment that must restrict who resolves a Job does it there or in the calling
+service.
+
+### Changed
+
+- On a Job that a service requested (a creation without an acting Run), a
+  finish, a fail or a cancel that names no Run is accepted whatever its actor,
+  in versions 1, 2 and 3. Only the lifecycle of the Job is checked. Before,
+  versions 1 and 3 accepted only the actor that had declared the Job
+  (`not_requester` in version 3, silence in version 1). This includes the Jobs
+  stored without a recorded actor.
+- A version 1 finish, fail or cancel of a Job that a Run requested is now
+  refused even when it is signed by the actor that declared the Job: a version 1
+  command names no Run. Version 1 has no rejection answer, so the command is
+  acknowledged and nothing changes. For commands on the Job that a Run
+  requested itself, Runs, runners, administrators and users keep the rights they
+  had. A cancel of a Job above it still reaches it.
+- A version 3 cancel that names no Run on an already ended Job of a service is
+  now answered as accepted to any sender. Before, another actor got
+  `not_requester`, and a Job stored without a recorded actor got `job_terminal`.
+  The ended Job keeps its resolution, but the cancel does what any cancel does:
+  it cancels the live Jobs below it and the live restart Jobs that stem from it,
+  including those that a Run requested, and it removes the Runs of that Job and
+  of the Jobs below it from the agent directory, with their agents, mail
+  addresses and saved state. A new version 1 or version 2 cancel still changes
+  nothing on an ended Job.
+- On a live Job of a service, the same cascade is now open to any sender that
+  names no Run in versions 1 and 3, as it already was in version 2.
+- A creation sent again under another actor is the same declaration and is
+  absorbed. Before, it was rejected with `id_reuse`.
+- A payload kept by Jobs that a service uploaded serves the creation of any
+  service (before, only of the same actor: `payload_uploader_mismatch`). An
+  identical upload repeated by another service is absorbed. An upload for an
+  existing Job of a service is no longer refused with `job_exists_not_yours` to
+  another service; a Run is still refused. Between Runs, and between a Run and a
+  service, nothing changes: only a Run creates the Job with the payload it
+  uploaded.
+
+### Fixed
+
+- An upload for the Job id of a manual retry or of a restart stored a second
+  payload under that id, and the runner of that Job then fetched it instead of
+  the payload the Job inherits. Such an upload is now judged against the
+  inherited payload: an identical one is absorbed, any other is refused with
+  `payload_already_uploaded`.
+
+### Rollout
+
+- No migration.
+- 0.11.1 and 0.12.0 pods share the durable consumers. During the overlap, an old
+  pod still applies the old rule to the commands it takes: it ignores a version 1
+  command without an answer, rejects a version 3 command with `not_requester`,
+  and rejects a creation with `id_reuse` or `payload_uploader_mismatch`. It also
+  still accepts a version 1 command on a Job of a Run from the actor that
+  declared it. A caller relies on the new rule only after all pods run 0.12.0.
+- A second payload that was stored earlier under the id of a manual retry or of a
+  restart, by 0.11.1 or by an old pod during the overlap, is still served to the
+  runner of that Job. No stored payload is removed.
+
 ## 0.11.1 - 2026-12-21
 
 Registry patch 0.11.1 of Jobs (`01a29943-3a69-7415-b4c5-a4ed51e84299`), fixing

@@ -6,8 +6,8 @@ use support::db::Durable;
 use support::erasure::{
     WAITING_FOR_ERASURE, assert_request_data_erased, assert_request_data_held, view_of,
 };
-use support::fixture::{JobsFixture, Knobs, NO_SWEEP_IN_THE_TEST};
-use support::gesture;
+use support::fixture::{JobsFixture, Knobs, NO_SWEEP_IN_THE_TEST, runner_access};
+use support::gesture::{self, Work};
 use support::lineage::live_runner;
 use support::producer::{JobDeclaration, Producer};
 use support::{LONG, gql};
@@ -77,11 +77,22 @@ async fn with_the_default_of_zero_days_the_cancel_itself_erases_the_request_data
         .await;
     let first = view_of(&fixture, job).await["contentErasedAt"].clone();
 
-    let uploader = PassportBuilder::new()
-        .user_id(Uuid::now_v7())
-        .claim("scopes", vec!["jobs:runner"])
-        .build_service();
-    let refused = gesture::upload_payload(&fixture.gql(), &uploader, job, "late", None).await;
+    let mut y = live_runner(&fixture, "cancelled-stranger").await;
+    let elsewhere = JobDeclaration::new(&y.runner_type);
+    Producer::new(fixture.fabric(), "projects")
+        .declare(&elsewhere)
+        .await;
+    let other_trigger = y.next_trigger(LONG).await;
+    y.start_applied(&fixture, &other_trigger).await;
+    let stranger = Work::of(&y, &other_trigger);
+    let refused = gesture::upload_payload(
+        &fixture.gql(),
+        &runner_access(),
+        job,
+        "late",
+        Some(&stranger),
+    )
+    .await;
     assert_eq!(
         gesture::refusal(&refused, "jobsUploadPayload"),
         "job_exists_not_yours",

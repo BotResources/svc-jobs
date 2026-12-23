@@ -5,6 +5,7 @@ use support::gesture::Work;
 use support::lineage::{act_as, create, live_runner, started_with_agent};
 use support::producer::{JobDeclaration, Producer};
 use support::repeat_scene::{Scene, correlations, event_ids, payload};
+use support::runner::FakeRunner;
 use support::{LONG, QUIET, wire};
 use uuid::Uuid;
 
@@ -104,24 +105,45 @@ async fn a_fail_repeated_under_its_command_id_gets_the_failure_again_with_the_no
     scene.stop().await;
 }
 
+async fn called_job<'a>(scene: &'a Scene) -> (Uuid, Work, FakeRunner<'a>) {
+    let (mut caller, called) = (
+        live_runner(&scene.fixture, "repeated-requester").await,
+        live_runner(&scene.fixture, "repeated-worker").await,
+    );
+    let root = JobDeclaration::new(&caller.runner_type);
+    scene.producer("projects").declare(&root).await;
+    let (trigger, _) = started_with_agent(&scene.fixture, &mut caller).await;
+    let work = Work::of(&caller, &trigger);
+    let job = create(
+        &scene.fixture,
+        &work,
+        &called.runner_type,
+        root.job_id,
+        json!({ "mode": "SYNC" }),
+    )
+    .await;
+    scene
+        .current
+        .expect_exactly(wire::FACT_QUEUED, job, 1, LONG)
+        .await;
+    (job, work, called)
+}
+
 #[tokio::test]
 async fn only_an_actor_that_may_send_the_command_gets_the_first_outcome_and_a_refusal_is_judged_again()
  {
     let scene = Scene::start().await;
-    let owner = scene.producer("projects");
     let stranger = scene.producer("billing");
-    let job = scene.declared_by(&owner).await;
+    let (job, owner, _called) = called_job(&scene).await;
     let command = Uuid::now_v7();
 
     stranger
         .send_v3_as(command, Uuid::now_v7(), wire::VERB_FINISH, payload(job))
         .await;
     assert_eq!(scene.refusals(job, 1).await, vec!["not_requester"]);
-    assert_eq!(scene.status(job).await, "PENDING");
+    assert_eq!(scene.status(job).await, "IN_PROGRESS");
 
-    owner
-        .send_v3_as(command, Uuid::now_v7(), wire::VERB_FINISH, payload(job))
-        .await;
+    act_as(&scene.fixture, command, wire::VERB_FINISH, job, &owner).await;
     scene
         .current
         .expect_exactly(wire::FACT_COMPLETED, job, 1, LONG)
@@ -151,21 +173,17 @@ async fn only_an_actor_that_may_send_the_command_gets_the_first_outcome_and_a_re
 #[tokio::test]
 async fn a_stranger_repeating_the_fail_of_the_owner_gets_a_refusal_and_no_second_failure() {
     let scene = Scene::start().await;
-    let owner = scene.producer("projects");
     let stranger = scene.producer("billing");
-    let job = scene.declared_by(&owner).await;
+    let (job, owner, _called) = called_job(&scene).await;
     let command = Uuid::now_v7();
-    let body = json!({ "job_id": job.to_string(), "note": "the owner" });
 
-    owner
-        .send_v3_as(command, Uuid::now_v7(), wire::VERB_FAIL, body.clone())
-        .await;
+    act_as(&scene.fixture, command, wire::VERB_FAIL, job, &owner).await;
     scene
         .current
         .expect_exactly(wire::FACT_FAILED, job, 1, LONG)
         .await;
     stranger
-        .send_v3_as(command, Uuid::now_v7(), wire::VERB_FAIL, body)
+        .send_v3_as(command, Uuid::now_v7(), wire::VERB_FAIL, payload(job))
         .await;
 
     assert_eq!(scene.refusals(job, 1).await, vec!["not_requester"]);
@@ -180,14 +198,11 @@ async fn a_stranger_repeating_the_fail_of_the_owner_gets_a_refusal_and_no_second
 #[tokio::test]
 async fn a_stranger_repeating_the_cancel_of_the_owner_gets_a_refusal_and_no_second_acceptance() {
     let scene = Scene::start().await;
-    let owner = scene.producer("projects");
     let stranger = scene.producer("billing");
-    let job = scene.declared_by(&owner).await;
+    let (job, owner, _called) = called_job(&scene).await;
     let command = Uuid::now_v7();
 
-    owner
-        .send_v3_as(command, Uuid::now_v7(), wire::VERB_CANCEL, payload(job))
-        .await;
+    act_as(&scene.fixture, command, wire::VERB_CANCEL, job, &owner).await;
     scene
         .current
         .expect_exactly(wire::FACT_CANCEL_ACCEPTED, job, 1, LONG)
